@@ -1,0 +1,144 @@
+import {
+  Activity,
+  BadgePercent,
+  Bell,
+  Boxes,
+  Building2,
+  Car,
+  CircleParking,
+  ClipboardCheck,
+  ClipboardList,
+  Cpu,
+  FileText,
+  Gauge,
+  Leaf,
+  LayoutDashboard,
+  ListChecks,
+  MessagesSquare,
+  Plane,
+  PlayCircle,
+  Radar,
+  ReceiptText,
+  Route,
+  Smile,
+  Smartphone,
+  Sofa,
+  Store,
+  TableProperties,
+  TriangleAlert,
+  Truck,
+  UserRound,
+  Users,
+  Wallet,
+  Wrench,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react'
+
+export interface NavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  /** SRS requirements this screen represents, shown small as metadata. */
+  fr?: string
+}
+export interface NavSection {
+  label: string
+  code?: string
+  items: readonly NavItem[]
+}
+
+/** Blueprint §2.2. Domain names first, module codes as small metadata. */
+export const NAV: readonly NavSection[] = [
+  {
+    label: 'Workspace',
+    items: [
+      { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+      { to: '/orders', label: 'Service orders', icon: ClipboardList },
+      { to: '/activity', label: 'Activity & audit', icon: Activity },
+      { to: '/notifications', label: 'Notifications', icon: Bell },
+    ],
+  },
+  {
+    label: 'Operations Center',
+    code: 'M1',
+    items: [
+      { to: '/operations', label: 'Live operations', icon: Radar, fr: 'FR-M1-01' },
+      { to: '/operations/twin', label: 'Digital twin', icon: Boxes, fr: 'FR-M1-02' },
+      { to: '/operations/incidents', label: 'Alerts & incidents', icon: TriangleAlert, fr: 'FR-M1-03 · 05' },
+      { to: '/operations/simulator', label: 'Scenario simulator', icon: Gauge, fr: 'FR-M1-04' },
+    ],
+  },
+  {
+    label: 'Passenger & FBO',
+    code: 'M3',
+    items: [
+      { to: '/passengers', label: 'Passenger journeys', icon: Plane, fr: 'FR-M3-01 · 02' },
+      { to: '/passengers/lounge', label: 'Lounge & VIP', icon: Sofa, fr: 'FR-M3-04' },
+      { to: '/passengers/fbo', label: 'FBO service orders', icon: ClipboardCheck, fr: 'FR-M3-05' },
+      { to: '/passengers/concierge', label: 'AI concierge', icon: MessagesSquare, fr: 'FR-M3-03' },
+      { to: '/passengers/experience', label: 'Experience analytics', icon: Smile, fr: 'FR-M3-06 · 07' },
+    ],
+  },
+  {
+    label: 'Ground Operations',
+    code: 'M5',
+    items: [
+      { to: '/ground', label: 'Dispatch board', icon: ListChecks, fr: 'FR-M5-03' },
+      { to: '/ground/roster', label: 'Workforce & roster', icon: Users, fr: 'FR-M5-01' },
+      { to: '/ground/gse', label: 'Equipment fleet', icon: Truck, fr: 'FR-M5-02' },
+      { to: '/ground/performance', label: 'SLA & vendors', icon: Gauge, fr: 'FR-M5-04' },
+    ],
+  },
+  {
+    label: 'Asset & Energy',
+    code: 'M6',
+    items: [
+      { to: '/assets', label: 'Asset overview', icon: Building2, fr: 'FR-M6-01' },
+      { to: '/assets/registry', label: 'Asset registry', icon: TableProperties, fr: 'FR-M6-01' },
+      { to: '/assets/work-orders', label: 'Work orders', icon: Wrench, fr: 'FR-M6-01' },
+      { to: '/assets/predictive', label: 'Predictive maintenance', icon: Cpu, fr: 'FR-M6-02' },
+      { to: '/assets/energy', label: 'Energy & BMS', icon: Zap, fr: 'FR-M6-03' },
+      { to: '/assets/environment', label: 'Coastal & renewable', icon: Leaf, fr: 'FR-M6-04 · 05' },
+    ],
+  },
+  {
+    label: 'Mobility',
+    code: 'M7',
+    items: [
+      { to: '/mobility', label: 'Transport dispatch', icon: Car, fr: 'FR-M7-02' },
+      { to: '/mobility/parking', label: 'Parking & valet', icon: CircleParking, fr: 'FR-M7-01' },
+      { to: '/mobility/connections', label: 'Intermodal & traffic', icon: Route, fr: 'FR-M7-03 · 04' },
+    ],
+  },
+  {
+    label: 'Commercial & Finance',
+    code: 'M8',
+    items: [
+      { to: '/finance', label: 'Revenue overview', icon: Wallet, fr: 'FR-M8-03' },
+      { to: '/finance/billing', label: 'Billing & assurance', icon: ReceiptText, fr: 'FR-M8-01' },
+      { to: '/finance/invoices', label: 'Invoices & payments', icon: FileText, fr: 'FR-M8-04' },
+      { to: '/finance/tariffs', label: 'Tariff & contract', icon: BadgePercent, fr: 'FR-M8-03' },
+      { to: '/finance/tenants', label: 'Tenant & concession', icon: Store, fr: 'FR-M8-02' },
+    ],
+  },
+  {
+    label: 'Demo',
+    items: [
+      { to: '/demo', label: 'Demo Studio', icon: PlayCircle },
+      { to: '/coverage', label: 'FR coverage', icon: ListChecks },
+      { to: '/guest', label: 'Passenger portal', icon: Smartphone, fr: 'FR-M3-01' },
+      { to: '/staff', label: 'Staff mobile', icon: UserRound, fr: 'FR-M5-03' },
+    ],
+  },
+]
+
+const ALL = NAV.flatMap((s) => s.items.map((item) => ({ section: s, item })))
+
+/** Section, page and whether the path is a record below the page, for the breadcrumb and the h1. */
+export function locate(pathname: string) {
+  const exact = ALL.find(({ item }) => item.to === pathname)
+  if (exact) return { section: exact.section, page: exact.item, detail: false }
+  const parent = ALL.filter(({ item }) => pathname.startsWith(`${item.to}/`)).sort((a, b) => b.item.to.length - a.item.to.length)[0]
+  return parent ? { section: parent.section, page: parent.item, detail: true } : null
+}
