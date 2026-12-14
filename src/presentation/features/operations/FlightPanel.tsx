@@ -37,7 +37,9 @@ function Section({ title, empty, rows }: { title: string; empty: ReactNode; rows
 export function FlightPanel({ flight, onClose }: { flight: Flight; onClose: () => void }) {
   const { state } = useDemo()
   const panel = useRef<HTMLDivElement>(null)
-  useEffect(() => panel.current?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }), [])
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  }, [])
   const info = flightInfo(flight)
   const journeys = state.journeys.filter((j) => j.flightId === flight.id)
   const lines = linesOf(state, flight)

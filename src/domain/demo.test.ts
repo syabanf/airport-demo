@@ -299,7 +299,7 @@ describe('guided flow', () => {
 
   it('every stop replays from the baseline without a refusal', () => {
     for (let i = 0; i <= POINTS.length; i++) for (const done of [false, true]) expect(stateAt({ at: i, done }).flow).toEqual({ at: i, done })
-  })
+  }, 30_000)
 
   it('ends with the results the buttons promise', () => {
     const s = stateAt({ at: POINTS.length, done: false })

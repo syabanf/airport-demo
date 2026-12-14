@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Eye, RotateCcw } from 'lucide-react'
 import { CHAPTERS, POINTS } from '@/domain/scenario'
 import { cn } from '@/lib/cn'
-import { useFlow } from '../hooks/useFlow'
+import { useFlow, useGuided } from '../hooks/useFlow'
 import { useSpotlight } from '../hooks/useSpotlight'
 import { BrandMark } from '../ui/BrandMark'
 import { Button } from '../ui/Button'
@@ -151,8 +151,11 @@ export function FlowFrame() {
   )
 }
 
-/** `/` opens the stop the viewer left, or the overview when they work in the full console. */
+/** `/` always opens the console, also after a visit that ended in the guided flow. */
 export function Home() {
-  const { guided, target } = useFlow()
-  return <Navigate to={guided ? target.screen : '/overview'} replace />
+  const [, setGuided] = useGuided()
+  useEffect(() => {
+    setGuided(false)
+  }, [setGuided])
+  return <Navigate to="/overview" replace />
 }

@@ -61,3 +61,9 @@ describe('architecture', () => {
     })
   }
 })
+
+/** React calls whatever an effect returns as its cleanup. Chrome now returns a Promise from `scrollIntoView`, so such an effect crashes the page it leaves. */
+it('an effect without braces only returns a cleanup function', () => {
+  const unsafe = files(SRC).filter((file) => /use(?:Layout)?Effect\(\(\) => (?!\{|\(\) =>)/.test(readFileSync(file, 'utf8')))
+  expect(unsafe.map((file) => relative(SRC, file))).toEqual([])
+})

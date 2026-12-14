@@ -1,6 +1,6 @@
 # BEA-AIMS interactive demo
 
-Frontend prototype for Bali Exclusive Airport covering M1 (AOCC & digital twin), M3 (passenger & FBO), M5 (ground operations), M6 (asset & energy), M7 (mobility) and M8 (commercial & finance). All names, ids, prices, telemetry and feeds are fictional.
+Frontend prototype for Bali Exclusive Airport covering M1 (AOCC & digital twin), M2 (flight ops & airside), M3 (passenger & FBO), M4 (security & safety), M5 (ground operations), M6 (asset & energy), M7 (mobility) and M8 (commercial & finance). All names, ids, prices, telemetry and feeds are fictional.
 
 ## Run
 
@@ -13,9 +13,10 @@ Open `http://localhost:5173`. Other commands: `pnpm check` (typecheck, lint, tes
 
 ## Using the demo
 
-- **Guided flow** (the default): one panel, one red button. It walks 29 points in module order, M1, M3, M5, M6, M7 and M8, one point per functional requirement. Each stop explains itself in plain words, opens its page and rings the part to look at; "Show me" brings you back there. The points live in `src/domain/scenario.ts`.
+- **Console** (the default): `/` opens the overview with every module in the sidebar.
+- **Guided flow**: the red button in the header opens one panel with one red button. It walks 49 points in module order, M1 to M8. Each stop explains itself in plain words, opens its page and rings the part to look at; "Show me" brings you back there. The points live in `src/domain/scenario.ts`.
 - A stop is always a replay from 09:00 through the same guarded commands a user would run, so Next, Back and a jump to any module land on the same records. Changes made by hand are replaced.
-- **All screens** closes the panel and opens the full console. The red "Guided flow" button in the header brings the panel back.
+- **All screens** closes the panel and returns to the console.
 - **Site location** (`/location`) shows the site in Pengambengan, Jembrana, from the island down to the village. Coast, roads and boundary come from OpenStreetMap (© OpenStreetMap contributors, ODbL). The runway and terminal on top are an example.
 - **Full screen**: the corner button on the digital twin and on the map. Escape leaves it.
 - **Data & summary** (`/data`) totals ten lists: flights, guests, staff, assets, work orders, vehicles, trips, parking bookings, customers and tenants. Each list (`/data/<type>`) has summary tiles, search, filters, sorting, pages, and add, edit and delete. One role owns each list; other roles get a button that switches. A record that others point to cannot be deleted, and work order, trip and parking statuses only move through their workflow pages.
