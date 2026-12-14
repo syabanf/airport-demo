@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { ArrowRight, CircleCheck, Zap, Boxes, Car, ListChecks, Plane, PlayCircle, Radar, Wallet } from 'lucide-react'
+import { ArrowRight, CircleCheck, Zap, Boxes, Car, ListChecks, Plane, Radar, Wallet } from 'lucide-react'
 import { assetAvailability, contribution, flightReadiness, funnel, openAlerts, openIncidents, revenue, taskReadiness } from '@/domain/kpi'
 import { SRS_TARGETS } from '@/domain/samples'
 import { diffMin, wita } from '@/domain/time'
@@ -8,10 +8,8 @@ import { workFor } from '@/domain/work'
 import { idr, percent, ratioText } from '@/lib/format'
 import { Kpi, KpiRow, LinkButton, PageIntro, RecLink, Status, TableWrap, td, th } from '../../business/parts'
 import { useDemo } from '../../hooks/demo'
-import { usePreference } from '../../hooks/usePreference'
 import { Card, CardHeader } from '../../ui/Card'
 import { BarList } from '../../ui/BarList'
-import { Button } from '../../ui/Button'
 
 /** What needs attention: at most three items, by severity then age. */
 function useAttention() {
@@ -77,7 +75,6 @@ export function Overview() {
   const money = revenue(state)
   const contrib = contribution(state)
   const attention = useAttention()
-  const [guided, setGuided] = usePreference('bea-guided', true)
   const changed = state.flights.filter((f) => f.previousEstimate).length
   const held = state.assets.filter((a) => a.availability === 'MaintenanceHold' || a.availability === 'UnderMaintenance')
   const pendingTrip = state.proposals.find((p) => p.kind === 'trip-reschedule' && p.status === 'Pending')
@@ -87,22 +84,14 @@ export function Overview() {
     M1: { status: `${openIncidents(state).length} open incidents · ${state.alerts.filter((a) => a.status === 'New').length} new alerts`, next: state.alerts.some((a) => a.status === 'New') ? 'Acknowledge the new alert' : 'Monitor flights and feeds' },
     M3: { status: `${state.journeys.length} journeys · ${state.orders.length} orders`, next: state.orders.length ? 'Track service progress' : 'Quote services for JRN-001' },
     M5: { status: `Task readiness ${ratioText(ready.num, ready.den)}`, next: state.tasks.some((t) => t.status === 'Blocked') ? 'Assign backup equipment' : state.tasks.some((t) => t.status === 'Unassigned') ? 'Generate the assignment plan' : 'Verify submitted work' },
-    M6: { status: held.length ? `${held.map((a) => a.id).join(', ')} on hold` : 'All equipment available', next: state.recommendations.some((r) => r.state === 'Pending' && r.targetId.startsWith('AST-GPU')) ? 'Review the GPU condition warning' : 'Review energy proposal' },
+    M6: { status: held.length ? `${held.map((a) => a.id).join(', ')} on hold` : 'No equipment on hold', next: state.recommendations.some((r) => r.state === 'Pending' && r.targetId.startsWith('AST-GPU')) ? 'Review the GPU condition warning' : 'Review energy proposal' },
     M7: { status: `${state.trips.length} trips today`, next: pendingTrip ? 'Approve the revised pickup' : 'Confirm upcoming trips' },
     M8: { status: `${idr(money.issued)} issued · ${idr(money.paid)} paid`, next: draft ? `Move ${draft.id} through approval` : 'Bill verified services' },
   }
 
   return (
     <>
-      <PageIntro
-        action={
-          !guided && (
-            <Button variant="card" onClick={() => setGuided(true)}>
-              <PlayCircle aria-hidden className="size-4" /> Show the guided story
-            </Button>
-          )
-        }
-      >
+      <PageIntro>
         Current operating health, business risk and service value for {wita(state.clock)} WITA, from the shared demo state.
       </PageIntro>
 
@@ -117,7 +106,7 @@ export function Overview() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title="Today's flights and journeys" action={<LinkButton to="/operations">Live operations</LinkButton>} />
+          <CardHeader title="Today's flights and journeys" action={<LinkButton to="/data/flights">All {state.flights.length} flights</LinkButton>} />
           <TableWrap label="Flights today">
             <thead>
               <tr>
@@ -129,7 +118,7 @@ export function Overview() {
               </tr>
             </thead>
             <tbody>
-              {state.flights.map((f) => {
+              {state.flights.slice(0, 6).map((f) => {
                 const journey = state.journeys.find((j) => j.flightId === f.id)
                 const delta = f.previousEstimate ? diffMin(f.estimatedAt, f.scheduledAt) : 0
                 return (
@@ -147,7 +136,7 @@ export function Overview() {
                     <td className={`${td} tabular`}>{delta ? <span className="font-semibold text-warning">+{delta} min</span> : '—'}</td>
                     <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-muted">—</span>}</td>
                     <td className={td}>
-                      <Status status={flightReadiness(state, f.id)} />
+                      <Status status={flightReadiness(state, f)} />
                     </td>
                   </tr>
                 )

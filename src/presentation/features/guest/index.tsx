@@ -286,7 +286,7 @@ export function GuestConcierge() {
             )}
           </div>
         ))}
-        <div className="flex flex-wrap gap-2">
+        <div data-look="Questions to tap" className="flex flex-wrap gap-2 rounded-[20px]">
           {SUGGESTIONS.map((s) => (
             <button key={s} type="button" onClick={() => ask(s)} className="rounded-full border border-line-strong bg-raised px-3 py-1.5 text-left text-xs">
               {s}

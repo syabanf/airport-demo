@@ -126,6 +126,9 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   submitFeedback: ['guest', 'concierge'],
   followUpFeedback: ['concierge'],
   readNotification: ['executive', 'duty', 'concierge', 'supervisor', 'staff', 'engineer', 'dispatcher', 'financeMaker', 'financeChecker', 'guest'],
+  // Every record type has one owner role; the command checks it.
+  saveRecord: ROLE_IDS,
+  deleteRecord: ROLE_IDS,
   // Demo Studio and mock feeds.
   updateFlightMock: ['system'],
   raiseConditionMock: ['system'],

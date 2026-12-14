@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router'
 import type { WorkOrder, WorkOrderStatus } from '@/domain/model'
 import { wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
-import { PageIntro, RecLink, Status } from '../../business/parts'
+import { LinkButton, PageIntro, RecLink, Status } from '../../business/parts'
 import { useAct, useDemo } from '../../hooks/demo'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
@@ -73,7 +73,7 @@ export function WorkOrders() {
   const counts = state.workOrders.reduce<Partial<Record<WorkOrderStatus, number>>>((m, w) => ((m[w.status] = (m[w.status] ?? 0) + 1), m), {})
   return (
     <>
-      <PageIntro>Corrective, preventive and condition-based work orders: Draft → Approved → Assigned → In progress → Pending verification → Closed.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/workOrders">Edit work order list</LinkButton>}>Corrective, preventive and condition-based work orders: Draft → Approved → Assigned → In progress → Pending verification → Closed.</PageIntro>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <Card>
           <CardHeader title="Work orders" />

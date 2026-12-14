@@ -9,10 +9,13 @@ import {
   ClipboardCheck,
   ClipboardList,
   Cpu,
+  Database,
   FileText,
   Gauge,
   Leaf,
+  MapPin,
   LayoutDashboard,
+  List,
   ListChecks,
   MessagesSquare,
   Plane,
@@ -54,6 +57,7 @@ export const NAV: readonly NavSection[] = [
     label: 'Workspace',
     items: [
       { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+      { to: '/data', label: 'Data & summary', icon: Database },
       { to: '/orders', label: 'Service orders', icon: ClipboardList },
       { to: '/activity', label: 'Activity & audit', icon: Activity },
       { to: '/notifications', label: 'Notifications', icon: Bell },
@@ -65,6 +69,8 @@ export const NAV: readonly NavSection[] = [
     items: [
       { to: '/operations', label: 'Live operations', icon: Radar, fr: 'FR-M1-01' },
       { to: '/operations/twin', label: 'Digital twin', icon: Boxes, fr: 'FR-M1-02' },
+      { to: '/location', label: 'Site location', icon: MapPin },
+      { to: '/data/flights', label: 'Flight list', icon: List },
       { to: '/operations/incidents', label: 'Alerts & incidents', icon: TriangleAlert, fr: 'FR-M1-03 · 05' },
       { to: '/operations/simulator', label: 'Scenario simulator', icon: Gauge, fr: 'FR-M1-04' },
     ],
@@ -74,6 +80,7 @@ export const NAV: readonly NavSection[] = [
     code: 'M3',
     items: [
       { to: '/passengers', label: 'Passenger journeys', icon: Plane, fr: 'FR-M3-01 · 02' },
+      { to: '/data/guests', label: 'Guest list', icon: List },
       { to: '/passengers/lounge', label: 'Lounge & VIP', icon: Sofa, fr: 'FR-M3-04' },
       { to: '/passengers/fbo', label: 'FBO service orders', icon: ClipboardCheck, fr: 'FR-M3-05' },
       { to: '/passengers/concierge', label: 'AI concierge', icon: MessagesSquare, fr: 'FR-M3-03' },
@@ -86,6 +93,7 @@ export const NAV: readonly NavSection[] = [
     items: [
       { to: '/ground', label: 'Dispatch board', icon: ListChecks, fr: 'FR-M5-03' },
       { to: '/ground/roster', label: 'Workforce & roster', icon: Users, fr: 'FR-M5-01' },
+      { to: '/data/staff', label: 'Staff list', icon: List },
       { to: '/ground/gse', label: 'Equipment fleet', icon: Truck, fr: 'FR-M5-02' },
       { to: '/ground/performance', label: 'SLA & vendors', icon: Gauge, fr: 'FR-M5-04' },
     ],
@@ -96,7 +104,9 @@ export const NAV: readonly NavSection[] = [
     items: [
       { to: '/assets', label: 'Asset overview', icon: Building2, fr: 'FR-M6-01' },
       { to: '/assets/registry', label: 'Asset registry', icon: TableProperties, fr: 'FR-M6-01' },
+      { to: '/data/assets', label: 'Asset list', icon: List },
       { to: '/assets/work-orders', label: 'Work orders', icon: Wrench, fr: 'FR-M6-01' },
+      { to: '/data/workOrders', label: 'Work order list', icon: List },
       { to: '/assets/predictive', label: 'Predictive maintenance', icon: Cpu, fr: 'FR-M6-02' },
       { to: '/assets/energy', label: 'Energy & BMS', icon: Zap, fr: 'FR-M6-03' },
       { to: '/assets/environment', label: 'Coastal & renewable', icon: Leaf, fr: 'FR-M6-04 · 05' },
@@ -107,7 +117,10 @@ export const NAV: readonly NavSection[] = [
     code: 'M7',
     items: [
       { to: '/mobility', label: 'Transport dispatch', icon: Car, fr: 'FR-M7-02' },
+      { to: '/data/trips', label: 'Trip list', icon: List },
+      { to: '/data/vehicles', label: 'Vehicle list', icon: List },
       { to: '/mobility/parking', label: 'Parking & valet', icon: CircleParking, fr: 'FR-M7-01' },
+      { to: '/data/parking', label: 'Parking bookings', icon: List },
       { to: '/mobility/connections', label: 'Intermodal & traffic', icon: Route, fr: 'FR-M7-03 · 04' },
     ],
   },
@@ -116,10 +129,12 @@ export const NAV: readonly NavSection[] = [
     code: 'M8',
     items: [
       { to: '/finance', label: 'Revenue overview', icon: Wallet, fr: 'FR-M8-03' },
+      { to: '/data/customers', label: 'Customer list', icon: List },
       { to: '/finance/billing', label: 'Billing & assurance', icon: ReceiptText, fr: 'FR-M8-01' },
       { to: '/finance/invoices', label: 'Invoices & payments', icon: FileText, fr: 'FR-M8-04' },
       { to: '/finance/tariffs', label: 'Tariff & contract', icon: BadgePercent, fr: 'FR-M8-03' },
       { to: '/finance/tenants', label: 'Tenant & concession', icon: Store, fr: 'FR-M8-02' },
+      { to: '/data/tenants', label: 'Tenant list', icon: List },
     ],
   },
   {

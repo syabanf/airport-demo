@@ -1,17 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Clock, FastForward, Flag, Plane, RotateCcw, ShieldCheck, Thermometer, TrendingUp, Wifi } from 'lucide-react'
-import { ROLES } from '@/domain/catalogue'
+import { Clock, FastForward, Plane, RotateCcw, ShieldCheck, Thermometer, TrendingUp, Wifi } from 'lucide-react'
 import { billingCompleteness, contribution, revenue } from '@/domain/kpi'
 import type { FeedId, FeedStatus } from '@/domain/model'
-import { currentStep, STEPS } from '@/domain/scenario'
+import { CHAPTERS, POINTS } from '@/domain/scenario'
 import { addMin, at, wita } from '@/domain/time'
 import { idr, percent } from '@/lib/format'
 import { EventList, PageIntro } from '../../business/parts'
 import { useAct, useDemo, useStore } from '../../hooks/demo'
-import { usePreference } from '../../hooks/usePreference'
-import { Switch } from '../../ui/Switch'
-import { StepCard } from '../../layouts/DemoGuide'
+import { useFlow } from '../../hooks/useFlow'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
@@ -37,20 +34,12 @@ function nextWindow(tasks: ReadonlyArray<{ startAt: string; status: string }>, c
 function ScenarioControl() {
   const { state } = useDemo()
   const store = useStore()
-  const { actAs, runPlan } = useAct()
+  const { actAs } = useAct()
   const toast = useToast()
   const [confirmReset, setConfirmReset] = useState(false)
   const flight = state.flights.find((f) => f.id === 'FLT-001')
   const loungeA = state.lounges.find((l) => l.id === 'LNG-A')
   const next = nextWindow(state.tasks, state.clock)
-
-  function pitchStart() {
-    store.reset()
-    const pairs = STEPS.filter((s) => s.n <= 3).flatMap((s) => s.actions)
-    // Each action plans against the state its predecessor produced.
-    for (const a of pairs) if (!runPlan(a.plan(store.get().state), a.label)) return
-    toast({ title: 'Pitch start checkpoint ready', description: 'Steps 1 to 3 ran through the same guarded actions. Continue at step 4.' })
-  }
 
   return (
     <Card>
@@ -137,9 +126,6 @@ function ScenarioControl() {
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-        <Button variant="soft" onClick={pitchStart}>
-          <Flag aria-hidden className="size-4" /> Load "Pitch start" (after step 3)
-        </Button>
         <Button variant="ghost" onClick={() => setConfirmReset(true)}>
           <RotateCcw aria-hidden className="size-4" /> Reset demo
         </Button>
@@ -170,7 +156,7 @@ function Closing() {
     ['Journey', 'JRN-001'],
     ['Orders', String(state.orders.length)],
     ['Verified services', String(state.lines.filter((l) => l.status === 'Verified' || l.status === 'Billed').length)],
-    ['Revised flight plans', String(state.proposals.filter((p) => p.kind === 'task-reschedule' && p.status === 'Approved').length)],
+    ['Incidents closed', String(state.incidents.filter((i) => i.status === 'Closed').length)],
     ['Protected asset assignments', String(state.assignments.filter((a) => a.state === 'Replaced').length)],
     ['Invoice', `${state.invoices[0]?.id ?? '—'} · ${idr(money.paid)} paid`],
     ['Billing coverage', `${cover.num} of ${cover.den} lines`],
@@ -190,7 +176,7 @@ function Closing() {
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         {[
           ['Operational control', 'One AOCC view coordinated a delay and an equipment fault through accountable approvals.'],
-          ['Premium experience', 'The guest saw one itinerary that changed only after the owners approved the new plan.'],
+          ['Premium experience', 'The guest booked five services once and the whole team worked from that one booking.'],
           ['Revenue accountability', 'Only verified services became charges, and one approved invoice covered all five.'],
         ].map(([t, d]) => (
           <div key={t} className="rounded-panel bg-info-soft p-4">
@@ -206,57 +192,75 @@ function Closing() {
   )
 }
 
+/** The flow's points by module. Picking one replays the demo to that point. */
+function PointList() {
+  const { flow, goTo } = useFlow()
+  return (
+    <div className="space-y-4">
+      {CHAPTERS.map((chapter) => (
+        <section key={chapter.id}>
+          <h3 className="text-xs font-semibold text-muted">
+            {chapter.id} · {chapter.name}
+          </h3>
+          <ul className="mt-1">
+            {chapter.points.map((p) => {
+              const index = POINTS.indexOf(p)
+              return (
+                <li key={p.fr}>
+                  <button
+                    type="button"
+                    aria-current={flow?.at === index ? 'step' : undefined}
+                    onClick={() => goTo({ at: index, done: false })}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-raised aria-[current]:bg-accent-soft aria-[current]:text-accent-text"
+                  >
+                    <span className="w-20 shrink-0 text-xs text-muted tabular">{p.fr}</span>
+                    {p.title}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export function DemoStudio() {
-  const { state, role } = useDemo()
+  const { state } = useDemo()
+  const { guided, enter } = useFlow()
   const [view, setView] = useState<'guide' | 'health'>('guide')
-  const [guided, setGuided] = usePreference('bea-guided', true)
-  const step = currentStep(state)
+  if (state.flow?.at === POINTS.length && guided) return <Closing />
   return (
     <>
       <PageIntro
         action={
-          <Link to={step?.screen ?? '/overview'} className="text-sm font-medium text-accent-text hover:underline">
-            {step ? `Go to step ${step.n} screen →` : 'Open the overview →'}
-          </Link>
+          <Button variant="soft" size="sm" onClick={enter}>
+            Open the guided flow
+          </Button>
         }
       >
-        Run the private jet arrival as eight guided steps, or explore freely. Both paths use the same guarded actions. Acting as {ROLES[role].name}.
+        Presenter tools: move the clock, send feed changes, or jump to any point of the guided flow. A jump replays the demo from 09:00 and replaces changes made by hand.
       </PageIntro>
-      <label className="mb-4 flex items-center justify-between gap-3 rounded-panel border border-line bg-card px-4 py-3 text-sm shadow-card">
-        <span>
-          <span className="block font-semibold">Show the next step on every page</span>
-          <span className="text-xs text-muted">A bar under the header names the step, the role and the button to press.</span>
-        </span>
-        <Switch label="Show the guided bar" checked={guided} onChange={setGuided} />
-      </label>
-      {!step && (
-        <div className="mb-4">
-          <Closing />
-        </div>
-      )}
       <div className="grid gap-4 xl:grid-cols-[1fr_minmax(0,420px)]">
         <ScenarioControl />
         <Card>
           <CardHeader
-            title={view === 'guide' ? 'Presentation guide' : 'System health'}
+            title={view === 'guide' ? 'Jump to a point' : 'System health'}
             action={
               <Tabs
                 label="Demo studio view"
                 value={view}
                 onChange={setView}
                 options={[
-                  { value: 'guide', label: 'Guide' },
+                  { value: 'guide', label: 'Points' },
                   { value: 'health', label: 'Health' },
                 ]}
               />
             }
           />
           {view === 'guide' ? (
-            <div className="space-y-2">
-              {STEPS.map((s) => (
-                <StepCard key={s.n} step={s} active={s.n === step?.n} />
-              ))}
-            </div>
+            <PointList />
           ) : (
             <dl className="space-y-2 text-sm">
               {(
@@ -280,7 +284,7 @@ export function DemoStudio() {
       </div>
       <Card className="mt-4">
         <CardHeader title="Event timeline" action={<Link to="/activity" className="text-sm font-medium text-accent-text hover:underline">Full audit log →</Link>} />
-        <EventList events={[...state.events].reverse().slice(0, 12)} empty="No events yet. Run step 2 to quote and confirm the order." />
+        <EventList events={[...state.events].reverse().slice(0, 12)} empty="No events yet. Start the guided flow or act on any screen." />
       </Card>
     </>
   )

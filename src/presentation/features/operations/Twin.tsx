@@ -6,7 +6,9 @@ import { wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
 import { LinkButton, PageIntro, SimTag } from '../../business/parts'
 import { useDemo } from '../../hooks/demo'
+import { useFullscreen } from '../../hooks/useFullscreen'
 import { Card, CardHeader } from '../../ui/Card'
+import { FullscreenButton } from '../../ui/FullscreenButton'
 import { Skeleton } from '../../ui/States'
 import { Switch } from '../../ui/Switch'
 import { Tabs } from '../../ui/Tabs'
@@ -27,7 +29,7 @@ const LEGEND: readonly TwinStatus[] = ['Available', 'Assigned', 'Warning', 'Main
 function Plan({ objects, selected, onSelect }: { objects: readonly TwinObject[]; selected: string | null; onSelect: (id: string) => void }) {
   const onMap = objects.filter((o) => o.x >= 0 && o.y >= -1 && o.kind !== 'sea')
   return (
-    <svg viewBox="0 -2 100 62" role="img" aria-label="Generic conceptual 2D plan" className="h-auto w-full rounded-panel bg-raised">
+    <svg viewBox="0 -2 100 62" role="img" aria-label="Generic conceptual 2D plan" className="h-auto max-h-full w-full bg-raised">
       {onMap.map((o) => {
         const zone = o.status === 'Zone'
         const active = o.id === selected
@@ -61,6 +63,7 @@ export function Twin() {
   const { state } = useDemo()
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === '2d' ? '2d' : '3d'
+  const [viewer, full, toggleFull] = useFullscreen<HTMLDivElement>()
   const [layers, setLayers] = useState<ReadonlySet<Layer>>(new Set(LAYERS.map((l) => l.id)))
   const [readings, setReadings] = useState(true)
   const [selected, setSelected] = useState<string | null>('AST-GPU-001')
@@ -127,13 +130,25 @@ export function Twin() {
               </span>
             )}
           </div>
-          {view === '3d' ? (
-            <Suspense fallback={<Skeleton className="h-[560px] rounded-panel" />}>
-              <Twin3D objects={objects} selected={selected} onSelect={setSelected} readings={readings} clock={state.clock} stale={stale} events={[...state.events].reverse().slice(0, 3)} />
-            </Suspense>
-          ) : (
-            <Plan objects={objects} selected={selected} onSelect={setSelected} />
-          )}
+          <div ref={viewer} className={cn('overflow-hidden bg-card', full ? 'fixed inset-0 z-[1000]' : 'relative rounded-panel')}>
+            {view === '3d' ? (
+              <Suspense fallback={<Skeleton className="h-[560px]" />}>
+                <Twin3D objects={objects} selected={selected} onSelect={setSelected} readings={readings} clock={state.clock} stale={stale} events={[...state.events].reverse().slice(0, 3)} className={full ? 'h-full' : 'h-[min(560px,70vh)]'} />
+              </Suspense>
+            ) : (
+              <div className={cn(full && 'grid h-full place-items-center p-4')}>
+                <Plan objects={objects} selected={selected} onSelect={setSelected} />
+              </div>
+            )}
+            {full && pick && (
+              <p className="pointer-events-none absolute top-32 left-3 md:top-16 md:right-3 md:left-auto rounded-panel bg-card/90 px-4 py-3 text-sm shadow-card backdrop-blur">
+                <span className="block font-semibold">{pick.label}</span>
+                {pick.detail}
+                {pick.reading && <span className="block text-muted tabular">{pick.reading}</span>}
+              </p>
+            )}
+            <FullscreenButton full={full} onToggle={toggleFull} />
+          </div>
           <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Status legend">
             {LEGEND.map((s) => (
               <li key={s} className="flex items-center gap-1.5">

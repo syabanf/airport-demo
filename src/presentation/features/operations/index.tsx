@@ -1,4 +1,5 @@
 export { Incidents } from './Incidents'
 export { LiveOps } from './LiveOps'
+export { Location } from './Location'
 export { Simulator } from './Simulator'
 export { Twin } from './Twin'

@@ -143,8 +143,9 @@ function gsePlace(s: DemoState, a: Asset, depotIndex: number) {
 
 const ON_STAND_AFTER = 6
 
-/** Aircraft position from the demo clock: approach, rollout and taxi, then the stand. Departures sit on their stand until ETD. */
+/** Aircraft position from the demo clock: approach, rollout and taxi, then the stand. Departures sit on their stand until ETD. Remote stands are outside the model. */
 function aircraft(s: DemoState, f: Flight): TwinObject | null {
+  if (!/^Stand [1-4]$/.test(f.stand ?? '')) return null
   const toEta = diffMin(f.estimatedAt, s.clock)
   const stand = standBox(Number(f.stand?.replace(/\D/g, '') || 1))
   const base = { id: f.id, label: f.displayNo, layer: 'airside' as const, kind: 'aircraft' as const, w: 6.5, d: 6, h: 1.6, status: 'Assigned' as const, link: `/operations?flight=${f.id}`, selectable: true }
@@ -204,9 +205,11 @@ export function twinObjects(s: DemoState): TwinObject[] {
   })
 
   let depot = 0
-  const assets = s.assets.map((a): TwinObject => {
+  // The model has room for six units of ground equipment and for the plant with a fixed place.
+  const modelled = [...s.assets.filter((a) => a.category === 'GSE').slice(0, 6), ...s.assets.filter((a) => PLACES[a.id])]
+  const assets = modelled.map((a): TwinObject => {
     const gse = a.category === 'GSE'
-    const place = gse ? gsePlace(s, a, depot++) : (PLACES[a.id] ?? { x: a.pos.x, y: a.pos.y, w: 3, d: 3, h: 1 })
+    const place = gse ? gsePlace(s, a, depot++) : PLACES[a.id]!
     const status = assetStatus(a, stale)
     const last = s.telemetry.filter((t) => t.assetId === a.id).at(-1)
     const reading = stale
@@ -245,7 +248,7 @@ export function twinObjects(s: DemoState): TwinObject[] {
   const planes = s.flights.map((f) => aircraft(s, f)).filter((x): x is TwinObject => x !== null)
 
   const vehicles = s.trips
-    .filter((t) => t.status !== 'Cancelled' && t.status !== 'Verified')
+    .filter((t) => t.status !== 'Cancelled' && t.status !== 'Verified' && Math.abs(diffMin(t.pickupAt, s.clock)) <= 120)
     .map((t, i): TwinObject => {
       const moving = t.status === 'Dispatched' || t.status === 'InProgress'
       const v = s.vehicles.find((x) => x.id === t.vehicleId)

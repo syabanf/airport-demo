@@ -1,5 +1,6 @@
 import { run, type Command, type Result } from '@/domain/commands'
-import type { Actor, DemoState, RoleId } from '@/domain/model'
+import type { Actor, DemoState, Flow, RoleId } from '@/domain/model'
+import { POINTS, stateAt } from '@/domain/scenario'
 import { SCHEMA, seed } from '@/domain/seed'
 
 /** Where the snapshot lives. The browser adapter uses localStorage; tests pass a memory one. */
@@ -40,17 +41,15 @@ export function createDemoStore(port: SnapshotPort) {
     for (const l of listeners) l()
   }
 
-  /** Runs a list of [actor, command] pairs in order and stops at the first refusal. */
-  function runAll(pairs: ReadonlyArray<[Actor, Command]>): Result {
-    let state = snap.state
-    let last: Result = { ok: true, state, events: [] }
-    for (const [actor, command] of pairs) {
-      last = run(state, actor, command)
-      if (!last.ok) break
-      state = last.state
-    }
-    if (state !== snap.state) commit({ ...snap, state })
-    return last
+  /** Puts the demo at one stop of the guided flow, as the role that owns it. Changes made by hand are replaced. */
+  function goTo(flow: Flow | undefined) {
+    commit({ state: stateAt(flow), role: (flow && POINTS[flow.at]?.role) ?? 'executive', migrated: false })
+  }
+
+  function exec(actor: Actor, body: CommandBody): Result {
+    const result = run(snap.state, actor, { requestId: requestId(), ...body } as Command)
+    if (result.ok && result.state !== snap.state) commit({ ...snap, state: result.state })
+    return result
   }
 
   port.watch(() => {
@@ -65,10 +64,10 @@ export function createDemoStore(port: SnapshotPort) {
     },
     get: () => snap,
     /** Runs a command as the current role. */
-    exec: (body: CommandBody) => runAll([[snap.role, { requestId: requestId(), ...body } as Command]]),
+    exec: (body: CommandBody) => exec(snap.role, body),
     /** Runs a command as a named actor: Demo Studio uses `system`. */
-    execAs: (actor: Actor, body: CommandBody) => runAll([[actor, { requestId: requestId(), ...body } as Command]]),
-    runAll,
+    execAs: exec,
+    goTo,
     setRole: (role: RoleId) => commit({ ...snap, role }),
     reset: () => commit({ state: seed(), role: snap.role, migrated: false }),
   }

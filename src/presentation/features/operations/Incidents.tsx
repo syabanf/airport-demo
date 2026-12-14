@@ -291,10 +291,11 @@ export function Incidents() {
           </Card>
         </div>
         <div className="space-y-4">
-          {alert ? <AlertDetail alert={alert} /> : inc ? <IncidentDetail key={inc.id} inc={inc} /> : <EmptyState title="Pick an alert or incident">Demo Studio step 4 sends the ETA change that raises the first alert.</EmptyState>}
+          {alert ? <AlertDetail alert={alert} /> : inc ? <IncidentDetail key={inc.id} inc={inc} /> : <EmptyState title="Pick an alert or incident">The details and the checklist open here.</EmptyState>}
           <Card>
             <CardHeader title="Alerts, last 14 days" action={<SimTag />} />
             <ColumnChart
+              className="h-48"
               label="Alerts per day"
               data={ALERT_HISTORY.map((d) => ({ key: d.day, label: d.day.slice(0, 2), value: d.critical + d.warning }))}
               selected={day}

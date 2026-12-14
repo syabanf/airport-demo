@@ -249,6 +249,20 @@
   .hero-rise, .site-glow, .marquee { animation: none; }
 }
 
+/* Guided flow: the ring around the part of the page the panel talks about. */
+[data-spot] {
+  scroll-margin: 16px;
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+  animation: spot 1s ease-out 2;
+}
+@keyframes spot {
+  from { outline-offset: 14px; outline-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-spot] { animation: none; }
+}
+
 /* Printed documents: A4 with a narrow margin, no app chrome. */
 @page {
   size: A4;

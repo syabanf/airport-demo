@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react'
 import type { CommandBody, DemoStore } from '@/application/store'
 import { ROLES } from '@/domain/catalogue'
-import type { Command, Result } from '@/domain/commands'
+import type { Result } from '@/domain/commands'
 import type { Actor } from '@/domain/model'
 import { useToast } from '../ui/useToast'
 
@@ -48,6 +48,5 @@ export function useAct() {
     [store, report],
   )
   const actAs = useCallback((actor: Actor, body: CommandBody, title?: string) => report(store.execAs(actor, body), title), [store, report])
-  const runPlan = useCallback((pairs: ReadonlyArray<[Actor, Command]>, title?: string) => report(store.runAll(pairs), title), [store, report])
-  return { act, actAs, runPlan }
+  return { act, actAs }
 }

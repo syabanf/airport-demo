@@ -1,4 +1,4 @@
-import type { DemoState, LineStatus } from './model'
+import type { DemoState, Flight, LineStatus } from './model'
 import { parkingCounts } from './rules'
 
 /** Every dashboard number comes from these. Ratios return num/den so an empty denominator shows "No data". */
@@ -74,7 +74,9 @@ export const openIncidents = (s: DemoState) => s.incidents.filter((i) => i.statu
 export const openAlerts = (s: DemoState) => s.alerts.filter((a) => a.status !== 'Resolved' && a.severity !== 'info')
 
 /** Readiness per flight for the AOCC table. */
-export function flightReadiness(s: DemoState, flightId: string): 'Ready' | 'At risk' | 'Not planned' | 'No services' {
+export function flightReadiness(s: DemoState, flight: Flight): 'landed' | 'departed' | 'Ready' | 'At risk' | 'Not planned' | 'No services' {
+  if (flight.status === 'landed' || flight.status === 'departed') return flight.status
+  const flightId = flight.id
   const journey = s.journeys.find((j) => j.flightId === flightId)
   const order = journey && s.orders.find((o) => o.journeyId === journey.id)
   if (!order) return journey ? 'Not planned' : 'No services'

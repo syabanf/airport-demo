@@ -392,6 +392,12 @@ export interface Notification {
   read: boolean
 }
 
+/** Where the guided flow stands: the point on screen, and whether its action already ran. */
+export interface Flow {
+  at: number
+  done: boolean
+}
+
 export interface DemoState {
   schema: number
   seedVersion: string
@@ -431,4 +437,6 @@ export interface DemoState {
   /** Staff completions waiting for the network to come back. */
   offlineQueue: { requestId: string; taskId: string }[]
   counters: Record<string, number>
+  /** Absent until the guided flow starts. */
+  flow?: Flow
 }

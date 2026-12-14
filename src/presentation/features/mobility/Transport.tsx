@@ -3,9 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { Car, Plane, TriangleAlert } from 'lucide-react'
 import type { DemoState, Trip, TripStatus } from '@/domain/model'
 import { parkingCounts } from '@/domain/rules'
-import { at, diffMin, wita } from '@/domain/time'
+import { at, diffMin, isBefore, wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
-import { Kpi, KpiRow, PageIntro, ReasonDialog, RecLink, SimTag, Status } from '../../business/parts'
+import { Kpi, KpiRow, LinkButton, PageIntro, ReasonDialog, RecLink, SimTag, Status } from '../../business/parts'
 import { useAct, useDemo } from '../../hooks/demo'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
@@ -167,7 +167,7 @@ export function Transport() {
 
   return (
     <>
-      <PageIntro>Vehicles and pickups follow the flight. A changed ETA proposes a new pickup that the dispatcher approves before the guest sees it.</PageIntro>
+      <PageIntro action={<><LinkButton to="/data/trips">Edit trips</LinkButton><LinkButton to="/data/vehicles">Edit vehicles</LinkButton></>}>Vehicles and pickups follow the flight. A changed ETA proposes a new pickup that the dispatcher approves before the guest sees it.</PageIntro>
       <KpiRow>
         <Kpi label="Trips today" value={trips.length} sub={`${trips.filter((t) => t.status === 'Verified').length} verified`} basis="Trips not cancelled on the demo day" to="/mobility" />
         <Kpi label="Ready vehicles" value={ready} sub={`of ${state.vehicles.filter((v) => v.kind !== 'Helicopter (partner)').length} road vehicles`} basis="Road vehicles with status available" to="/mobility" />
@@ -205,7 +205,7 @@ export function Transport() {
           </Card>
           <Card>
             <CardHeader title="Trip timeline" />
-            <TripTimeline trips={trips} selected={selected?.id} onPick={pick} />
+            <TripTimeline trips={trips.filter((t) => isBefore(t.pickupAt, at('12:00')) && isBefore(at('09:00'), t.dropoffAt))} selected={selected?.id} onPick={pick} />
           </Card>
           <Card>
             <CardHeader title="Vehicles" action={<SimTag>Partner fleet</SimTag>} />

@@ -4,10 +4,10 @@ import { ROLES } from '@/domain/catalogue'
 import type { DemoState } from '@/domain/model'
 import { cn } from '@/lib/cn'
 import { useDemo } from '../hooks/demo'
+import { useFlow } from '../hooks/useFlow'
 import { useTheme } from '../hooks/useTheme'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
-import { buttonStyles } from '../ui/buttonStyles'
 import { menuItem, Popover } from '../ui/Popover'
 import { POP } from '../ui/pop'
 import { Switch } from '../ui/Switch'
@@ -158,6 +158,7 @@ function ThemeRow({ collapsed }: { collapsed: boolean }) {
 
 export function SidebarContent({ collapsed, onNavigate, onClose, onSearch }: SidebarProps) {
   const { state, role } = useDemo()
+  const { enter } = useFlow()
   const waiting = counts(state)
   return (
     <div className="flex h-full flex-col">
@@ -206,10 +207,18 @@ export function SidebarContent({ collapsed, onNavigate, onClose, onSearch }: Sid
           <div className={cn('rounded-2xl p-4', POP.blue)}>
             <PlayCircle aria-hidden className="size-5" />
             <p className="mt-3 text-sm font-semibold">Private jet arrival, end to end</p>
-            <p className="mt-0.5 text-xs opacity-70">Eight guided steps from booking to paid invoice.</p>
-            <Link to="/demo" onClick={onNavigate} className={buttonStyles({ variant: 'ink', size: 'sm', className: 'mt-3' })}>
-              Open Demo Studio <ArrowRight aria-hidden className="size-3.5" />
-            </Link>
+            <p className="mt-0.5 text-xs opacity-70">Six modules, one button, from first warning to paid bill.</p>
+            <Button
+              variant="ink"
+              size="sm"
+              className="mt-3"
+              onClick={() => {
+                onNavigate?.()
+                enter()
+              }}
+            >
+              Open the guided flow <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
           </div>
         )}
       </nav>

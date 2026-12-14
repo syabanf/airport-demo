@@ -3,7 +3,7 @@ import type { Staff } from '@/domain/model'
 import { staffBlocker } from '@/domain/rules'
 import { at, diffMin, wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
-import { PageIntro, RecLink, Status } from '../../business/parts'
+import { LinkButton, PageIntro, RecLink, Status } from '../../business/parts'
 import { useDemo } from '../../hooks/demo'
 import { useParam } from '../../hooks/useParam'
 import { Tag } from '../../ui/Badge'
@@ -37,7 +37,7 @@ export function Roster() {
 
   return (
     <>
-      <PageIntro>Shifts, skills and certificates decide who can take a task. Every reassignment passes the same constraint check as the plan.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/staff">Edit staff list</LinkButton>}>Shifts, skills and certificates decide who can take a task. Every reassignment passes the same constraint check as the plan.</PageIntro>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Shift timeline" action={<span className="font-mono text-xs text-muted">06:00–18:00 WITA</span>} />

@@ -1,8 +1,9 @@
 import { Link, useSearchParams } from 'react-router'
 import { Search } from 'lucide-react'
 import type { Availability } from '@/domain/model'
+import { LOCATIONS } from '@/domain/records'
 import { wita } from '@/domain/time'
-import { PageIntro, Status } from '../../business/parts'
+import { LinkButton, PageIntro, Status } from '../../business/parts'
 import { useDemo } from '../../hooks/demo'
 import { useSetParam } from '../../hooks/useParam'
 import { Tag } from '../../ui/Badge'
@@ -18,11 +19,6 @@ const AVAILABILITY: ReadonlyArray<{ value: Availability; label: string }> = [
   { value: 'MaintenanceHold', label: 'On hold' },
   { value: 'UnderMaintenance', label: 'Under maintenance' },
 ]
-const LOCATION: Record<string, string> = {
-  'LOC-GSE': 'GSE yard',
-  'LOC-UTILITY': 'Utility plant',
-  'LOC-APR-DEMO': 'Apron and coastal edge',
-}
 
 /** Airport → Location → System → Asset, with search and availability chips kept in the URL. */
 export function AssetRegistry() {
@@ -39,7 +35,7 @@ export function AssetRegistry() {
 
   return (
     <>
-      <PageIntro>Registry for BEA-DEMO: every asset carries an id, criticality, OEM, commissioning date and its sensor binding. Telemetry history is never editable here.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/assets">Edit asset list</LinkButton>}>Registry for BEA-DEMO: every asset carries an id, criticality, OEM, commissioning date and its sensor binding. Telemetry history is never editable here.</PageIntro>
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <Input className="h-10 w-full sm:w-64" icon={<Search className="size-4" />} placeholder="Search id, name or type" aria-label="Search assets" value={q} onChange={(e) => set('q', e.target.value || undefined)} />
@@ -54,9 +50,9 @@ export function AssetRegistry() {
             {locations.map((loc) => {
               const here = list.filter((a) => a.locationId === loc)
               return (
-                <section key={loc} aria-label={LOCATION[loc] ?? loc}>
+                <section key={loc} aria-label={LOCATIONS[loc] ?? loc}>
                   <h2 className="text-sm font-semibold">
-                    {LOCATION[loc] ?? loc} <span className="font-mono text-xs font-normal text-muted">{loc}</span>
+                    {LOCATIONS[loc] ?? loc} <span className="font-mono text-xs font-normal text-muted">{loc}</span>
                   </h2>
                   {[...new Set(here.map((a) => a.system))].map((system) => (
                     <div key={system} className="mt-2">

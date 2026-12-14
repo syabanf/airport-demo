@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Tenant } from '@/domain/model'
 import { idr } from '@/lib/format'
-import { Kpi, KpiRow, PageIntro, RoleHint, Status } from '../../business/parts'
+import { Kpi, KpiRow, LinkButton, PageIntro, RoleHint, Status } from '../../business/parts'
 import { useAct, useDemo } from '../../hooks/demo'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
@@ -16,7 +16,7 @@ export function Tenants() {
 
   return (
     <>
-      <PageIntro>Concession share from reported tenant sales. This ledger stays apart from service invoices so totals never mix.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/tenants">Edit tenant list</LinkButton>}>Concession share from reported tenant sales. This ledger stays apart from service invoices so totals never mix.</PageIntro>
       <KpiRow>
         <Kpi label="Tenants" value={state.tenants.length} basis="Active concession contracts (fictional)" to="/finance/tenants" />
         <Kpi label="Reported sales" value={idr(state.tenants.reduce((t, x) => t + x.reportedSales, 0))} basis="Sales the tenants reported for the period (synthetic)" to="/finance/tenants" />

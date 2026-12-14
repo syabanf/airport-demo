@@ -41,7 +41,7 @@ export function AssetOverview() {
           <CardHeader title="Condition alerts" />
           {warnings.length === 0 ? (
             <EmptyState title="No condition warnings" action={<Link to="/assets/predictive" className={buttonStyles({ size: 'sm' })}>Predictive maintenance</Link>}>
-              Demo Studio step 6 injects the GPU-001 sample.
+              Module M6 of the guided flow sends the GPU-001 sample.
             </EmptyState>
           ) : (
             <ul className="space-y-2">

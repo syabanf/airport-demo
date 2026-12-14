@@ -107,6 +107,7 @@ export function Revenue() {
             </label>
           </div>
           <ColumnChart
+            className="h-48"
             label="Forecast premium service revenue by month"
             data={forecast}
             selected={month}

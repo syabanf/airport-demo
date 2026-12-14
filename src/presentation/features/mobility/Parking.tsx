@@ -4,7 +4,7 @@ import type { ParkingReservation } from '@/domain/model'
 import { parkingCounts } from '@/domain/rules'
 import { cn } from '@/lib/cn'
 import { idr } from '@/lib/format'
-import { Kpi, KpiRow, PageIntro, RecLink, SimTag, Status } from '../../business/parts'
+import { Kpi, KpiRow, LinkButton, PageIntro, RecLink, SimTag, Status } from '../../business/parts'
 import { useAct, useDemo } from '../../hooks/demo'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
@@ -75,7 +75,7 @@ export function Parking() {
   const base = 15_000
   return (
     <>
-      <PageIntro>Reserved and occupied slots never overlap, so the counts always add up to 30. Plates and camera reads are fictional.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/parking">Edit bookings</LinkButton>}>Reserved and occupied slots never overlap, so the counts always add up to 30. Plates and camera reads are fictional.</PageIntro>
       <KpiRow>
         <Kpi label="Capacity" value={counts.capacity} basis="Conceptual 30-slot car park" to="/mobility/parking" />
         <Kpi label="Occupied" value={counts.occupied} basis="Slots with a car checked in" to="/mobility/parking" />

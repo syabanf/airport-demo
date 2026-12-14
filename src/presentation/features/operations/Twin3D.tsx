@@ -517,13 +517,14 @@ interface Twin3DProps {
   clock: string
   stale: boolean
   events: readonly DomainEvent[]
+  className?: string
 }
 
 /**
  * A live, procedural airport twin: every mesh is bound to a record in the demo state, so status, positions and
  * readings change as the scenario runs. Generic layout; nothing here controls equipment.
  */
-export default function Twin3D({ objects, selected, onSelect, readings, clock, stale, events }: Twin3DProps) {
+export default function Twin3D({ objects, selected, onSelect, readings, clock, stale, events, className }: Twin3DProps) {
   const [theme] = useTheme()
   const pal = PALETTE[theme === 'dark' ? 'dark' : 'light']
   const [preset, setPreset] = useState<Preset | null>('overview')
@@ -546,7 +547,7 @@ export default function Twin3D({ objects, selected, onSelect, readings, clock, s
   }
 
   return (
-    <div className="relative overflow-hidden rounded-panel" style={{ height: 560 }} role="img" aria-label={`Live 3D airport twin with ${objects.length} bound objects. Selected: ${selected ?? 'none'}.`}>
+    <div className={cn('relative overflow-hidden', className)} role="img" aria-label={`Live 3D airport twin with ${objects.length} bound objects. Selected: ${selected ?? 'none'}.`}>
       <Canvas key={theme} shadows dpr={[1, 2]} camera={{ position: [0, 14.5, 11.5], fov: 42 }} onPointerMissed={() => document.body.style.cursor = ''}>
         <color attach="background" args={[pal.sky]} />
         <fog attach="fog" args={[pal.sky, 24, 48]} />
@@ -604,7 +605,7 @@ export default function Twin3D({ objects, selected, onSelect, readings, clock, s
           ))}
         </ol>
       )}
-      <p className="pointer-events-none absolute right-3 bottom-3 hidden rounded-full bg-card/85 px-3 py-1 text-xs text-muted backdrop-blur sm:block">Drag to orbit · scroll to zoom · click to inspect</p>
+      <p className="pointer-events-none absolute right-16 bottom-4 hidden rounded-full bg-card/85 px-3 py-1 text-xs text-muted backdrop-blur sm:block">Drag to orbit · scroll to zoom · click to inspect</p>
     </div>
   )
 }

@@ -73,7 +73,7 @@ function FlightTable() {
                 </td>
                 <td className={cn(td, 'tabular')}>{delta === 0 ? '—' : <Tag tone={delta > 0 ? 'warning' : 'info'}>{`${delta > 0 ? '+' : ''}${delta} min`}</Tag>}</td>
                 <td className={td}>
-                  <Status status={flightReadiness(state, f.id)} />
+                  <Status status={flightReadiness(state, f)} />
                 </td>
                 <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-xs text-muted">None</span>}</td>
               </tr>

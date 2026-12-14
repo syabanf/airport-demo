@@ -80,9 +80,9 @@ export function Lounge() {
           )}
         </Card>
         <Card>
-          <CardHeader title="VIP and CIP guests" action={<span className="text-xs text-muted">Identities masked</span>} />
+          <CardHeader title="VIP and CIP guests" action={<LinkButton to="/data/guests">All {state.guests.length} guests</LinkButton>} />
           <ul className="space-y-2">
-            {state.guests.map((g) => {
+            {state.guests.slice(0, 6).map((g) => {
               const journey = state.journeys.find((j) => j.guestIds.includes(g.id))
               return (
                 <li key={g.id}>

@@ -3,7 +3,8 @@ import { run, type Command } from './commands'
 import { billingCompleteness, contribution, parkingCounts, taskReadiness } from './kpi'
 import type { Actor, DemoState } from './model'
 import { escalation } from './rules'
-import { STEPS } from './scenario'
+import { DELAY_STORY } from './delayStory.fixture'
+import { nextStop, play, POINTS, previousStop, stateAt } from './scenario'
 import { seed } from './seed'
 import { at, wita } from './time'
 
@@ -21,12 +22,8 @@ const no = (s: DemoState, actor: Actor, body: Body) => {
   return r.ok ? '' : r.error.message
 }
 
-/** Runs guided steps up to and including `last`, each action in order. */
-function through(last: number, from = seed()) {
-  let s = from
-  for (const step of STEPS.filter((x) => x.n <= last)) for (const a of step.actions) for (const [actor, c] of a.plan(s)) s = ok(s, actor, c as Body, c.requestId)
-  return s
-}
+/** Runs the delay story up to and including part `last`. Parts that already ran are skipped by their request ids. */
+const through = (last: number, from = seed()) => DELAY_STORY.slice(0, last).reduce((s, steps, i) => play(s, steps, `story-${i}`), from)
 const ALL = ['SVC-GH', 'SVC-LNG', 'SVC-CAT', 'SVC-TRP', 'SVC-VLT'] as const
 const booked = () => {
   let s = ok(seed(), 'concierge', { type: 'quoteOrder', journeyId: 'JRN-001', codes: [...ALL] })
@@ -276,13 +273,46 @@ describe('exception library (blueprint §13.4)', () => {
     expect(s.feedback.at(-1)).toMatchObject({ sentiment: 'negative', followUp: 'open' })
   })
 
-  it('the full guided script ends paid, posted and closed', () => {
+  it('the delay story ends paid, posted and closed', () => {
     const s = through(8)
     expect(s.invoices).toHaveLength(1)
     expect(s.invoices[0]).toMatchObject({ subtotal: 14_250_000, status: 'Paid', erpStatus: 'Posted' })
     expect(s.incidents.find((i) => i.id === 'INC-ASSET-001')?.status).toBe('Closed')
     expect(s.workOrders.find((w) => w.id === 'WO-001')?.status).toBe('Approved')
-    expect(STEPS.every((step) => step.done(s))).toBe(true)
+  })
+})
+
+describe('guided flow', () => {
+  it('walks every SRS point with one button, then starts over', () => {
+    const seen: string[] = []
+    let flow = nextStop(undefined)
+    while (flow) {
+      const point = POINTS[flow.at]
+      if (point && !seen.includes(point.fr)) seen.push(point.fr)
+      expect(previousStop(flow) ?? null).not.toEqual(flow)
+      flow = nextStop(flow)
+    }
+    expect(seen).toEqual(POINTS.map((p) => p.fr))
+    expect(seen).toHaveLength(29)
+  })
+
+  it('every stop replays from the baseline without a refusal', () => {
+    for (let i = 0; i <= POINTS.length; i++) for (const done of [false, true]) expect(stateAt({ at: i, done }).flow).toEqual({ at: i, done })
+  })
+
+  it('ends with the results the buttons promise', () => {
+    const s = stateAt({ at: POINTS.length, done: false })
+    expect(s.invoices).toHaveLength(1)
+    expect(s.invoices[0]).toMatchObject({ subtotal: 14_250_000, status: 'Paid', erpStatus: 'Posted' })
+    expect(s.incidents.map((i) => i.status)).toEqual(['Closed', 'Closed'])
+    expect(s.lines.every((l) => l.status === 'Billed')).toBe(true)
+    expect(wita(s.trips.find((t) => t.id === 'TRP-001')?.pickupAt ?? '')).toBe('10:50')
+    expect(s.reservations[0]).toMatchObject({ loungeId: 'LNG-A', quantity: 2 })
+    expect(s.assets.find((a) => a.id === 'AST-GPU-001')?.availability).toBe('MaintenanceHold')
+    expect(s.tenants[0]?.settlement).toMatchObject({ amount: 1_000_000, status: 'Verified' })
+    expect(s.tariffs.find((t) => t.status === 'Active')?.prices['SVC-LNG']).toBe(825_000)
+    expect(s.feedback.find((f) => f.id === 'FB-003')).toMatchObject({ sentiment: 'negative', followUp: 'done' })
+    expect(new Set(s.feedback.map((f) => f.id)).size).toBe(s.feedback.length)
   })
 })
 

@@ -22,7 +22,7 @@ export function hrefFor(id: string, s?: DemoState): string {
     case 'TRP':
       return `/mobility?trip=${id}`
     case 'PRK':
-      return '/mobility/parking'
+      return `/data/parking?q=${id}`
     case 'RES':
       return '/passengers/lounge'
     case 'INV':
@@ -38,15 +38,17 @@ export function hrefFor(id: string, s?: DemoState): string {
     case 'PRP':
       return '/ground'
     case 'ST':
-      return '/ground/roster'
+      return `/data/staff?q=${id}`
     case 'VH':
-      return '/mobility'
+      return `/data/vehicles?q=${id}`
     case 'TEN':
       return '/finance/tenants'
     case 'TRF':
       return '/finance/tariffs'
     case 'PAX':
-      return '/passengers/lounge'
+      return `/data/guests?q=${id}`
+    case 'ACC':
+      return `/data/customers?q=${id}`
     default:
       return '/activity'
   }
@@ -107,8 +109,19 @@ const TONES: Record<string, Tone> = {
   Released: 'neutral',
   Replaced: 'neutral',
   Unknown: 'neutral',
+  available: 'success',
+  'On shift': 'success',
+  scheduled: 'info',
+  assigned: 'info',
+  'in-service': 'info',
+  delayed: 'warning',
+  High: 'warning',
+  'Certificate expired': 'danger',
 }
 export const toneOf = (status: string): Tone => TONES[status] ?? 'neutral'
 
-/** "MaintenanceHold" → "Maintenance hold", "PendingApproval" → "Pending approval". */
-export const statusLabel = (status: string) => status.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ ([A-Z])/g, (_, c: string) => ` ${c.toLowerCase()}`)
+/** "MaintenanceHold" → "Maintenance hold", "PendingApproval" → "Pending approval", "landed" → "Landed". */
+export const statusLabel = (status: string) =>
+  status
+    .replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`)
+    .replace(/^[a-z]/, (c) => c.toUpperCase())

@@ -6,6 +6,7 @@ import type { RoleId } from '@/domain/model'
 import { wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
 import { useDemo, useStore } from '../hooks/demo'
+import { useFlow } from '../hooks/useFlow'
 import { Button } from '../ui/Button'
 import { ThemeToggle } from '../ui/ThemeToggle'
 import { RoleSwitcher } from './RoleSwitcher'
@@ -63,6 +64,7 @@ function WrongRole({ roles, app }: { roles: readonly RoleId[]; app: string }) {
 export function MobileShell({ title, intro, tabs, roles }: { title: string; intro: string; tabs: readonly PhoneTab[]; roles: readonly RoleId[] }) {
   const { pathname } = useLocation()
   const { role, state } = useDemo()
+  const { guided } = useFlow()
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 })
@@ -70,8 +72,8 @@ export function MobileShell({ title, intro, tabs, roles }: { title: string; intr
   const allowed = roles.includes(role)
 
   return (
-    <div className="min-h-dvh bg-void md:flex md:items-center md:justify-center md:gap-16 md:p-8">
-      <aside className="hidden w-72 shrink-0 lg:block">
+    <div className="h-full overflow-y-auto bg-void md:flex md:justify-center md:gap-16 md:p-8">
+      <aside className={cn('my-auto hidden w-72 shrink-0', !guided && 'lg:block')}>
         <div className="mb-6 flex items-center justify-between gap-2">
           <RoleSwitcher go={false} />
           <ThemeToggle />
@@ -100,7 +102,7 @@ export function MobileShell({ title, intro, tabs, roles }: { title: string; intr
           <ArrowLeft aria-hidden className="size-4" /> Back to the console
         </Link>
       </aside>
-      <div className="relative h-dvh w-full overflow-hidden bg-canvas md:h-[844px] md:w-[390px] md:shrink-0 md:rounded-phone md:border-[10px] md:border-ink md:shadow-float md:ring-1 md:ring-line-strong">
+      <div className="relative h-full w-full overflow-hidden bg-canvas md:my-auto md:h-[844px] md:w-[390px] md:shrink-0 md:rounded-phone md:border-[10px] md:border-ink md:shadow-float md:ring-1 md:ring-line-strong">
         <div ref={scroller} className="no-scrollbar h-full overflow-y-auto overscroll-contain">
           {allowed ? <Outlet /> : <WrongRole roles={roles} app={title} />}
         </div>

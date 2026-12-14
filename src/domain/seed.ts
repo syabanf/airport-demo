@@ -1,27 +1,10 @@
 import { CHECKLIST } from './catalogue'
-import type { Asset, DemoState, ParkingSlot, Staff, Telemetry } from './model'
+import type { DemoState, ParkingSlot, Telemetry } from './model'
+import { newAsset, staffMember, withDay } from './seedRecords'
 import { at } from './time'
 
-export const SCHEMA = 1
-export const SEED_VERSION = 'bea-demo-v1'
-
-const staff = (id: string, name: string, role: string, skills: string[], shift: [string, string], cert = '2028-01-31', vendorId?: string): Staff => ({
-  id,
-  name,
-  role,
-  skills,
-  certificationValidUntil: cert,
-  shiftStart: at(shift[0]),
-  shiftEnd: at(shift[1]),
-  vendorId,
-})
-
-const asset = (a: Omit<Asset, 'lastTelemetryAt' | 'availability' | 'health'> & Partial<Pick<Asset, 'availability' | 'health'>>): Asset => ({
-  availability: 'Available',
-  health: 'Normal',
-  lastTelemetryAt: at('09:00'),
-  ...a,
-})
+export const SCHEMA = 2
+export const SEED_VERSION = 'bea-demo-v2'
 
 /** GPU-001 demo trend (blueprint §4.3). The 09:15 trigger point arrives only through Demo Studio. */
 const GPU_SERIES: ReadonlyArray<[string, number, number]> = [
@@ -39,7 +22,7 @@ function parking(): ParkingSlot[] {
     const zone = n <= 10 ? 'P1' : n <= 20 ? 'P2' : 'P3'
     const id = `${zone}-${String(n).padStart(2, '0')}`
     if (n <= 18) return { id, zone, status: 'occupied', plate: `DEMO-${String(100 + n)}` }
-    if (n <= 20) return { id, zone, status: 'reserved', reservationId: `PRK-90${n - 19}` }
+    if (n <= 20) return { id, zone, status: 'reserved', reservationId: `PRK-90${n - 18}` }
     return { id, zone, status: 'available' }
   })
 }
@@ -47,7 +30,7 @@ function parking(): ParkingSlot[] {
 /** The baseline world at 09:00 WITA, 15 July 2027. Every name, id, price and reading is fictional. */
 export function seed(): DemoState {
   const telemetry: Telemetry[] = GPU_SERIES.map(([t, temperature, vibration]) => ({ assetId: 'AST-GPU-001', at: at(t), temperature, vibration }))
-  return {
+  return withDay({
     schema: SCHEMA,
     seedVersion: SEED_VERSION,
     clock: at('09:00'),
@@ -86,28 +69,28 @@ export function seed(): DemoState {
     tasks: [],
     assignments: [],
     staff: [
-      staff('ST-001', 'Concierge lead', 'Concierge', ['concierge'], ['07:00', '15:00']),
-      staff('ST-002', 'Ground operator A', 'Ground operator', ['ground'], ['06:00', '14:00'], '2028-01-31', 'VEN-001'),
-      staff('ST-003', 'Ground operator B', 'Ground operator', ['ground'], ['06:00', '14:00'], '2028-01-31', 'VEN-001'),
-      staff('ST-004', 'Driver', 'Driver', ['driver'], ['07:00', '15:00'], '2028-01-31', 'VEN-002'),
-      staff('ST-005', 'Maintenance engineer', 'Engineer', ['engineer'], ['07:00', '15:00']),
-      staff('ST-006', 'Ground supervisor', 'Supervisor', ['ground', 'supervisor'], ['06:00', '14:00']),
-      staff('ST-007', 'Duty manager', 'Duty manager', ['aocc'], ['06:00', '18:00']),
-      staff('ST-008', 'Finance officer', 'Finance maker', ['finance'], ['08:00', '17:00']),
-      staff('ST-009', 'Finance approver', 'Finance checker', ['finance'], ['08:00', '17:00']),
-      staff('ST-010', 'Ground operator C', 'Ground operator', ['ground'], ['06:00', '14:00'], '2027-06-30', 'VEN-001'),
+      staffMember('ST-001', 'Concierge lead', 'Concierge', ['concierge'], ['07:00', '15:00']),
+      staffMember('ST-002', 'Ground operator A', 'Ground operator', ['ground'], ['06:00', '14:00'], '2028-01-31', 'VEN-001'),
+      staffMember('ST-003', 'Ground operator B', 'Ground operator', ['ground'], ['06:00', '14:00'], '2028-01-31', 'VEN-001'),
+      staffMember('ST-004', 'Driver', 'Driver', ['driver'], ['07:00', '15:00'], '2028-01-31', 'VEN-002'),
+      staffMember('ST-005', 'Maintenance engineer', 'Engineer', ['engineer'], ['07:00', '15:00']),
+      staffMember('ST-006', 'Ground supervisor', 'Supervisor', ['ground', 'supervisor'], ['06:00', '14:00']),
+      staffMember('ST-007', 'Duty manager', 'Duty manager', ['aocc'], ['06:00', '18:00']),
+      staffMember('ST-008', 'Finance officer', 'Finance maker', ['finance'], ['08:00', '17:00']),
+      staffMember('ST-009', 'Finance approver', 'Finance checker', ['finance'], ['08:00', '17:00']),
+      staffMember('ST-010', 'Ground operator C', 'Ground operator', ['ground'], ['06:00', '14:00'], '2027-06-30', 'VEN-001'),
     ],
     assets: [
-      asset({ id: 'AST-GPU-001', name: 'Ground Power Unit 1', type: 'GPU', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'High', healthScore: 78, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 30, y: 38 }, utilisation: 0.62, battery: 84 }),
-      asset({ id: 'AST-GPU-002', name: 'Ground Power Unit 2 (backup)', type: 'GPU', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'High', healthScore: 91, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 14, y: 46 }, utilisation: 0.31, battery: 96 }),
-      asset({ id: 'AST-TUG-001', name: 'Tug tractor', type: 'Tug', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'Medium', healthScore: 88, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 22, y: 50 }, utilisation: 0.48, battery: 71 }),
-      asset({ id: 'AST-BELT-001', name: 'Belt loader', type: 'Belt loader', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'Medium', healthScore: 86, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 40, y: 48 }, utilisation: 0.4, battery: 77 }),
-      asset({ id: 'AST-HVAC-001', name: 'Terminal HVAC chiller', type: 'HVAC', category: 'Facility', system: 'Building services', locationId: 'LOC-UTILITY', criticality: 'High', healthScore: 84, oem: 'Demo OEM', commissioned: '2027-02-10', pos: { x: 70, y: 12 }, utilisation: 0.66 }),
-      asset({ id: 'AST-GEN-001', name: 'Standby generator', type: 'Generator', category: 'Facility', system: 'Electrical', locationId: 'LOC-UTILITY', criticality: 'High', healthScore: 93, oem: 'Demo OEM', commissioned: '2027-02-10', pos: { x: 84, y: 12 }, utilisation: 0.05 }),
-      asset({ id: 'AST-AFL-001', name: 'Airfield lighting circuit (read-only)', type: 'AFL', category: 'Facility', system: 'Airfield lighting', locationId: 'LOC-APR-DEMO', criticality: 'High', healthScore: 95, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 50, y: 4 }, utilisation: 0.5, readOnly: true }),
-      asset({ id: 'AST-COR-001', name: 'Coastal structure sensor set', type: 'Corrosion', category: 'Structure', system: 'Structures', locationId: 'LOC-APR-DEMO', criticality: 'Medium', healthScore: 81, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 92, y: 40 }, utilisation: 1 }),
-      asset({ id: 'AST-PV-001', name: 'Rooftop PV array', type: 'Solar PV', category: 'Energy', system: 'Renewable energy', locationId: 'LOC-UTILITY', criticality: 'Medium', healthScore: 96, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 62, y: 20 }, utilisation: 0.58 }),
-      asset({ id: 'AST-BESS-001', name: 'Battery storage', type: 'BESS', category: 'Energy', system: 'Renewable energy', locationId: 'LOC-UTILITY', criticality: 'Medium', healthScore: 94, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 76, y: 22 }, utilisation: 0.44, battery: 68 }),
+      newAsset({ id: 'AST-GPU-001', name: 'Ground Power Unit 1', type: 'GPU', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'High', healthScore: 78, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 30, y: 38 }, utilisation: 0.62, battery: 84 }),
+      newAsset({ id: 'AST-GPU-002', name: 'Ground Power Unit 2 (backup)', type: 'GPU', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'High', healthScore: 91, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 14, y: 46 }, utilisation: 0.31, battery: 96 }),
+      newAsset({ id: 'AST-TUG-001', name: 'Tug tractor', type: 'Tug', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'Medium', healthScore: 88, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 22, y: 50 }, utilisation: 0.48, battery: 71 }),
+      newAsset({ id: 'AST-BELT-001', name: 'Belt loader', type: 'Belt loader', category: 'GSE', system: 'Ground support equipment', locationId: 'LOC-GSE', criticality: 'Medium', healthScore: 86, oem: 'Demo OEM', commissioned: '2027-03-01', pos: { x: 40, y: 48 }, utilisation: 0.4, battery: 77 }),
+      newAsset({ id: 'AST-HVAC-001', name: 'Terminal HVAC chiller', type: 'HVAC', category: 'Facility', system: 'Building services', locationId: 'LOC-UTILITY', criticality: 'High', healthScore: 84, oem: 'Demo OEM', commissioned: '2027-02-10', pos: { x: 70, y: 12 }, utilisation: 0.66 }),
+      newAsset({ id: 'AST-GEN-001', name: 'Standby generator', type: 'Generator', category: 'Facility', system: 'Electrical', locationId: 'LOC-UTILITY', criticality: 'High', healthScore: 93, oem: 'Demo OEM', commissioned: '2027-02-10', pos: { x: 84, y: 12 }, utilisation: 0.05 }),
+      newAsset({ id: 'AST-AFL-001', name: 'Airfield lighting circuit (read-only)', type: 'AFL', category: 'Facility', system: 'Airfield lighting', locationId: 'LOC-APR-DEMO', criticality: 'High', healthScore: 95, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 50, y: 4 }, utilisation: 0.5, readOnly: true }),
+      newAsset({ id: 'AST-COR-001', name: 'Coastal structure sensor set', type: 'Corrosion', category: 'Structure', system: 'Structures', locationId: 'LOC-APR-DEMO', criticality: 'Medium', healthScore: 81, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 92, y: 40 }, utilisation: 1 }),
+      newAsset({ id: 'AST-PV-001', name: 'Rooftop PV array', type: 'Solar PV', category: 'Energy', system: 'Renewable energy', locationId: 'LOC-UTILITY', criticality: 'Medium', healthScore: 96, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 62, y: 20 }, utilisation: 0.58 }),
+      newAsset({ id: 'AST-BESS-001', name: 'Battery storage', type: 'BESS', category: 'Energy', system: 'Renewable energy', locationId: 'LOC-UTILITY', criticality: 'Medium', healthScore: 94, oem: 'Demo OEM', commissioned: '2027-02-01', pos: { x: 76, y: 22 }, utilisation: 0.44, battery: 68 }),
     ],
     telemetry,
     workOrders: [
@@ -162,8 +145,9 @@ export function seed(): DemoState {
     notifications: [],
     processedRequests: [],
     offlineQueue: [],
-    counters: {},
-  }
+    // The seed already holds FB-001 and FB-002.
+    counters: { FB: 2 },
+  })
 }
 
 /** Empty checklist for a new task. */

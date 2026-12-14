@@ -18,6 +18,7 @@ import type {
   TripStatus,
   WorkOrderStatus,
 } from './model'
+import { nextRecordId, RECORD_TYPES, validate, type Form, type RecordTypeId } from './records'
 import { conditionWarning, loungeAvailable, sentimentOf, staffBlocker } from './rules'
 import { freshChecklist, GPU_TRIGGER } from './seed'
 import { addMin, at, diffMin, isBefore, overlaps, wita } from './time'
@@ -75,6 +76,8 @@ export type Command = { requestId: string } & (
   | { type: 'setClock'; to: string }
   | { type: 'setFeed'; feed: FeedId; status: FeedStatus }
   | { type: 'setLoungeOccupancy'; loungeId: string; occupied: number }
+  | { type: 'saveRecord'; record: RecordTypeId; id?: string; form: Form }
+  | { type: 'deleteRecord'; record: RecordTypeId; id: string }
 )
 
 export interface DomainErrorInfo {
@@ -1034,7 +1037,43 @@ function execute(tx: Tx, c: Command) {
       tx.emit('SandboxChanged', lounge.id, `${lounge.name} occupancy set to ${c.occupied} (sandbox)`)
       return
     }
+    case 'saveRecord': {
+      const def = ownedType(tx, c.record)
+      const rows = def.list(s)
+      const form = Object.fromEntries(Object.entries(c.form).map(([key, value]) => [key, value.trim()]))
+      const index = rows.findIndex((r) => r.id === c.id)
+      const prev = rows[index]
+      if (c.id && !prev) fail('not-found', `${c.id} does not exist`)
+      const locked = prev && def.locked?.(prev, s)
+      if (locked) fail('conflict', locked)
+      const error = Object.values(validate(c.record, form, s, c.id))[0]
+      if (error) fail('invalid', error)
+      const next = def.build(form, s, prev?.id ?? nextRecordId(def.prefix(form), rows, s.counters), prev)
+      if (prev) rows[index] = next
+      else rows.push(next)
+      def.sync?.(s, prev, next)
+      tx.emit(prev ? 'RecordChanged' : 'RecordAdded', next.id, `${next.id} ${prev ? 'changed' : 'added'} in ${def.many}`)
+      return
+    }
+    case 'deleteRecord': {
+      const def = ownedType(tx, c.record)
+      const rows = def.list(s)
+      const gone = tx.get(rows, c.id, 'Record')
+      const inUse = def.inUse(gone, s)
+      if (inUse) fail('conflict', inUse)
+      rows.splice(rows.indexOf(gone), 1)
+      def.sync?.(s, gone)
+      tx.emit('RecordDeleted', gone.id, `${gone.id} deleted from ${def.many}`)
+      return
+    }
   }
+}
+
+/** The record type, once the actor is known to be its owner. */
+function ownedType(tx: Tx, id: RecordTypeId) {
+  const def = RECORD_TYPES[id]
+  if (tx.actor !== def.owner) fail('forbidden', `${def.many} belong to the ${ROLES[def.owner].name} role.`, def.owner)
+  return def
 }
 
 function submit(tx: Tx, task: Task) {
