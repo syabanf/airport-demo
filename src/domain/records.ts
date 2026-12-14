@@ -1,80 +1,14 @@
 import { ROLES } from './catalogue'
-import type { Account, Asset, DemoState, Flight, Guest, ParkingReservation, RoleId, Staff, Tenant, Trip, Vehicle, WorkOrder } from './model'
-import { at, isBefore, overlaps, wita } from './time'
+import type { Account, Asset, DemoState, Flight, Guest, ParkingReservation, Staff, Tenant, Trip, Vehicle, WorkOrder } from './model'
+import { CHECKLISTS, newChecklist, NO_ASSET, targetName } from './cmms'
+import { pmPlans, spareParts } from './cmmsRecords'
+import { whenText } from './days'
+import { LANGUAGES } from './concierge'
+import { loungeBookings, loungeMenu } from './lounge'
+import { accounts, count, nameIn, pick, refs, sum, users, type Field, type Form, type Option, type RecordType } from './recordKit'
+import { at, isBefore, wita } from './time'
+import { rideInfo, tripClash } from './transport'
 
-/**
- * The records people list, add, change and delete by hand. Each type says which columns and fields it has, who owns it,
- * and when a record is locked. Statuses that belong to a workflow (work orders, trips, parking) are shown, never edited.
- */
-export interface Option {
-  value: string
-  label: string
-}
-/** What a form holds: one string per field, as typed or picked. */
-export type Form = Record<string, string>
-
-export interface Field {
-  key: string
-  label: string
-  kind: 'text' | 'number' | 'money' | 'time' | 'date' | 'select'
-  options?: (s: DemoState) => readonly Option[]
-  min?: number
-  max?: number
-  hint?: string
-  /** Value a new record starts with. */
-  initial?: string
-}
-export interface Column<T> {
-  label: string
-  of: (r: T, s: DemoState) => string | number
-  kind?: 'money' | 'percent' | 'status'
-}
-export interface Metric {
-  label: string
-  value: number
-  kind?: 'money' | 'percent'
-  basis: string
-  /** Status the tile filters the table by. */
-  status?: string
-}
-export interface RecordType<T extends { id: string }> {
-  one: string
-  many: string
-  module: string
-  about: string
-  /** The only role that may save or delete. */
-  owner: RoleId
-  list: (s: DemoState) => T[]
-  columns: readonly Column<T>[]
-  /** Drives the filter chips. */
-  status: (r: T, s: DemoState) => string
-  /** Drives the second filter and the breakdown. */
-  group: { label: string; of: (r: T, s: DemoState) => string }
-  summary: (rows: readonly T[], s: DemoState) => readonly Metric[]
-  fields: readonly Field[]
-  form: (r: T) => Form
-  /** Rules that span fields or records. Returns a message per field. */
-  check?: (f: Form, s: DemoState, id?: string) => Form
-  prefix: (f: Form) => string
-  build: (f: Form, s: DemoState, id: string, prev?: T) => T
-  /** Why the record cannot be changed, if it cannot. */
-  locked?: (r: T, s: DemoState) => string | undefined
-  /** Why the record cannot be deleted, if it cannot. */
-  inUse: (r: T, s: DemoState) => string | undefined
-  /** Keeps other records in step after a save (`prev` set on a change) or a delete (`next` unset). */
-  sync?: (s: DemoState, prev?: T, next?: T) => void
-}
-
-const pick = (...values: string[]): ((s: DemoState) => readonly Option[]) => {
-  const options = values.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }))
-  return () => options
-}
-const refs = (list: readonly { id: string; name: string }[]): readonly Option[] => list.map((x) => ({ value: x.id, label: `${x.name} (${x.id})` }))
-const accounts = (s: DemoState) => refs(s.accounts)
-const nameIn = (list: readonly { id: string; name: string }[], id?: string) => list.find((x) => x.id === id)?.name ?? '—'
-const count = <T>(rows: readonly T[], test: (r: T) => boolean) => rows.filter(test).length
-const sum = <T>(rows: readonly T[], of: (r: T) => number) => rows.reduce((t, r) => t + of(r), 0)
-const users = (what: string, ids: readonly string[]) => (ids.length ? `Used by ${ids.slice(0, 2).join(' and ')}${ids.length > 2 ? ` and ${ids.length - 2} more` : ''}. Change ${what} first.` : undefined)
 /** Records the guided flow looks up by id. */
 const STORY = new Set(['AST-GPU-001', 'AST-GPU-002', 'AST-TUG-001', 'AST-BELT-001', 'AST-HVAC-001', 'AST-GEN-001', 'AST-AFL-001', 'AST-COR-001', 'AST-PV-001', 'AST-BESS-001', 'VH-001', 'TEN-001'])
 const story = (id: string) => (STORY.has(id) ? 'The guided flow uses this record, so it stays.' : undefined)
@@ -87,11 +21,16 @@ const SKILLS: Record<string, string[]> = {
   Engineer: ['engineer'],
   Supervisor: ['ground', 'supervisor'],
   'Duty manager': ['aocc'],
+  'Airside controller': ['airside'],
+  'Airside officer': ['airside'],
+  'Security supervisor': ['avsec'],
+  'Security officer': ['avsec'],
+  'Fire and rescue': ['rescue'],
   'Finance maker': ['finance'],
   'Finance checker': ['finance'],
 }
 const expired = (x: Staff, s: DemoState) => Date.parse(x.certificationValidUntil) < Date.parse(s.clock)
-const CONCEPT = 'Helicopter (partner)'
+const HELICOPTER = 'Helicopter (partner)'
 
 const flights: RecordType<Flight> = {
   one: 'flight', many: 'Flights', module: 'M1', owner: 'duty',
@@ -104,7 +43,7 @@ const flights: RecordType<Flight> = {
     { label: 'Planned', of: (f) => wita(f.scheduledAt) },
     { label: 'Estimate', of: (f) => wita(f.estimatedAt) },
     { label: 'Operator', of: (f, s) => nameIn(s.accounts, f.accountId) },
-    { label: 'Stand', of: (f) => f.stand ?? '—' },
+    { label: 'Stand', of: (f) => f.stand ?? '–' },
     { label: 'Status', of: (f) => f.status, kind: 'status' },
   ],
   status: (f) => f.status,
@@ -166,7 +105,7 @@ const accountType: RecordType<Account> = {
   form: (a) => ({ name: a.name, type: a.type }),
   prefix: () => 'ACC',
   build: (f, _s, id) => ({ id, name: f.name!, type: f.type as Account['type'] }),
-  inUse: (a, s) => users('those records', [...s.flights, ...s.guests, ...s.journeys, ...s.orders, ...s.charges, ...s.invoices].filter((x) => x.accountId === a.id).map((x) => x.id)),
+  inUse: (a, s) => users('those records', [...s.flights, ...s.guests, ...s.journeys, ...s.orders, ...s.charges, ...s.invoices, ...s.reservations].filter((x) => x.accountId === a.id).map((x) => x.id)),
 }
 
 const guests: RecordType<Guest> = {
@@ -177,7 +116,7 @@ const guests: RecordType<Guest> = {
     { label: 'Name', of: (g) => g.name },
     { label: 'Tier', of: (g) => g.tier, kind: 'status' },
     { label: 'Account', of: (g, s) => nameIn(s.accounts, g.accountId) },
-    { label: 'Language', of: (g) => (g.language === 'ID' ? 'Indonesian' : 'English') },
+    { label: 'Language', of: (g) => LANGUAGES[g.language] },
     { label: 'Preference', of: (g) => g.preference },
     { label: 'Journey', of: (g, s) => s.journeys.find((j) => j.guestIds.includes(g.id))?.id ?? 'None' },
     { label: 'Face check-in', of: (g) => (g.biometricConsent ? 'Allowed' : 'Not allowed') },
@@ -194,13 +133,13 @@ const guests: RecordType<Guest> = {
     { key: 'name', label: 'Name or alias', kind: 'text', hint: 'Use an alias. This demo holds no real names.' },
     { key: 'tier', label: 'Tier', kind: 'select', options: pick('VIP', 'CIP'), initial: 'VIP' },
     { key: 'accountId', label: 'Account', kind: 'select', options: accounts },
-    { key: 'language', label: 'Language', kind: 'select', options: () => [{ value: 'ID', label: 'Indonesian' }, { value: 'EN', label: 'English' }], initial: 'ID' },
+    { key: 'language', label: 'Language', kind: 'select', options: () => Object.entries(LANGUAGES).map(([value, label]) => ({ value, label })), initial: 'ID' },
     { key: 'preference', label: 'Preference', kind: 'text', initial: 'No preference recorded' },
   ],
   form: (g) => ({ name: g.name, tier: g.tier, accountId: g.accountId, language: g.language, preference: g.preference }),
   prefix: () => 'PAX',
   build: (f, _s, id, prev) => ({ id, biometricConsent: false, ...prev, name: f.name!, tier: f.tier as Guest['tier'], accountId: f.accountId!, language: f.language as Guest['language'], preference: f.preference! }),
-  inUse: (g, s) => users('those records', [...s.journeys.filter((j) => j.guestIds.includes(g.id)), ...s.feedback.filter((x) => x.guestId === g.id)].map((x) => x.id)),
+  inUse: (g, s) => users('those records', [...s.journeys.filter((j) => j.guestIds.includes(g.id)), ...s.feedback.filter((x) => x.guestId === g.id), ...s.reservations.filter((r) => r.guestId === g.id)].map((x) => x.id)),
 }
 
 const staff: RecordType<Staff> = {
@@ -238,7 +177,7 @@ const staff: RecordType<Staff> = {
   inUse: (x, s) => {
     const role = Object.values(ROLES).find((r) => r.person.startsWith(`${x.id} `))
     if (role) return `This person plays the ${role.name} role in the demo, so the record stays.`
-    return users('those records', [...s.assignments.filter((a) => a.staffId === x.id), ...s.trips.filter((t) => t.driverId === x.id), ...s.workOrders.filter((w) => w.ownerId === x.id), ...s.journeys.filter((j) => j.conciergeId === x.id)].map((r) => r.id))
+    return users('those records', [...s.assignments.filter((a) => a.staffId === x.id), ...s.trips.filter((t) => t.driverId === x.id), ...s.workOrders.filter((w) => w.ownerId === x.id), ...s.journeys.filter((j) => j.conciergeId === x.id), ...s.securityPasses.filter((p) => p.staffId === x.id)].map((r) => r.id))
   },
 }
 function employer(vendorId?: string) {
@@ -284,7 +223,7 @@ const assets: RecordType<Asset> = {
     name: f.name!, type: f.type!, category: f.category as Asset['category'], system: f.system!, locationId: f.locationId!, criticality: f.criticality as Asset['criticality'], healthScore: Number(f.healthScore), oem: f.oem!, commissioned: f.commissioned!,
   }),
   locked: (a) => (a.readOnly ? 'Airfield systems are read-only here. AirNav and the maker own this record.' : undefined),
-  inUse: (a, s) => story(a.id) ?? users('those records', [...s.assignments.filter((x) => x.assetId === a.id), ...s.workOrders.filter((w) => w.assetId === a.id)].map((x) => x.id)),
+  inUse: (a, s) => story(a.id) ?? users('those records', [...s.assignments.filter((x) => x.assetId === a.id), ...s.workOrders.filter((w) => w.assetId === a.id), ...s.pmPlans.filter((p) => p.assetId === a.id)].map((x) => x.id)),
 }
 
 const workOrders: RecordType<WorkOrder> = {
@@ -293,10 +232,10 @@ const workOrders: RecordType<WorkOrder> = {
   list: (s) => s.workOrders,
   columns: [
     { label: 'Job', of: (w) => w.title },
-    { label: 'Asset', of: (w, s) => nameIn(s.assets, w.assetId) },
+    { label: 'Asset or device', of: (w, s) => targetName(s, w) },
     { label: 'Type', of: (w) => w.type },
     { label: 'Engineer', of: (w, s) => nameIn(s.staff, w.ownerId) },
-    { label: 'Due', of: (w) => wita(w.dueAt) },
+    { label: 'Due', of: (w, s) => whenText(w.dueAt, s.clock) },
     { label: 'Status', of: (w) => w.status, kind: 'status' },
   ],
   status: (w) => w.status,
@@ -314,11 +253,13 @@ const workOrders: RecordType<WorkOrder> = {
     { key: 'ownerId', label: 'Engineer', kind: 'select', options: (s) => refs(s.staff.filter((x) => x.role === 'Engineer')) },
     { key: 'dueAt', label: 'Due (WITA)', kind: 'time', initial: '17:00' },
   ],
-  form: (w) => ({ title: w.title, assetId: w.assetId, type: w.type, ownerId: w.ownerId, dueAt: wita(w.dueAt) }),
+  form: (w) => ({ title: w.title, assetId: w.assetId ?? NO_ASSET, type: w.type, ownerId: w.ownerId, dueAt: wita(w.dueAt) }),
   prefix: () => 'WO',
   build: (f, s, id, prev) => ({
     id, status: 'Draft', createdAt: s.clock, ...prev,
-    title: f.title!, assetId: f.assetId!, type: f.type as WorkOrder['type'], ownerId: f.ownerId!, dueAt: at(f.dueAt!),
+    title: f.title!, assetId: f.assetId === NO_ASSET ? undefined : f.assetId, type: f.type as WorkOrder['type'], ownerId: f.ownerId!,
+    dueAt: prev && wita(prev.dueAt) === f.dueAt ? prev.dueAt : at(f.dueAt!),
+    checklist: prev ? prev.checklist : newChecklist(CHECKLISTS[f.type as WorkOrder['type']]),
     history: [...(prev?.history ?? []), { at: s.clock, text: prev ? 'Details changed' : 'Created' }],
   }),
   locked: (w) => (w.status === 'Closed' ? 'This work order is closed. Closed work stays as evidence.' : undefined),
@@ -336,16 +277,16 @@ const vehicles: RecordType<Vehicle> = {
     { label: 'Type', of: (v) => v.kind },
     { label: 'Seats', of: (v) => v.seats },
     { label: 'Trips today', of: (v, s) => count(s.trips, (t) => t.vehicleId === v.id && t.status !== 'Cancelled') },
-    { label: 'Next pickup', of: (v, s) => s.trips.filter((t) => t.vehicleId === v.id && waiting(t)).map((t) => wita(t.pickupAt)).sort()[0] ?? '—' },
+    { label: 'Next pickup', of: (v, s) => s.trips.filter((t) => t.vehicleId === v.id && waiting(t)).map((t) => wita(t.pickupAt)).sort()[0] ?? '–' },
     { label: 'Status', of: (v) => v.status, kind: 'status' },
   ],
   status: (v) => v.status,
   group: { label: 'Type', of: (v) => v.kind },
   summary: (rows) => [
-    { label: 'Vehicles', value: rows.length, basis: 'Road vehicles and the helicopter concept' },
+    { label: 'Vehicles', value: rows.length, basis: 'Road vehicles and the partner helicopter' },
     { label: 'Available', value: count(rows, (v) => v.status === 'available'), status: 'available', basis: 'Status available' },
     { label: 'Assigned', value: count(rows, (v) => v.status === 'assigned'), status: 'assigned', basis: 'Booked for a trip today' },
-    { label: 'Road seats', value: sum(rows.filter((v) => v.kind !== CONCEPT), (v) => v.seats), basis: 'Seats in all road vehicles' },
+    { label: 'Road seats', value: sum(rows.filter((v) => v.kind !== HELICOPTER), (v) => v.seats), basis: 'Seats in all road vehicles' },
   ],
   fields: [
     { key: 'name', label: 'Name', kind: 'text' },
@@ -356,7 +297,7 @@ const vehicles: RecordType<Vehicle> = {
   form: (v) => ({ name: v.name, kind: v.kind, seats: String(v.seats), status: v.status }),
   prefix: () => 'VH',
   build: (f, _s, id, prev) => ({ id, partnerId: 'VEN-002', ...prev, name: f.name!, kind: f.kind as Vehicle['kind'], seats: Number(f.seats), status: f.status as Vehicle['status'] }),
-  locked: (v) => (v.kind === CONCEPT ? 'The helicopter is a concept. It takes no bookings in this demo.' : undefined),
+  locked: (v) => (v.kind === HELICOPTER ? 'The partner runs this helicopter. Book its flights on the transport page.' : undefined),
   inUse: (v, s) => story(v.id) ?? users('those trips', s.trips.filter((t) => t.vehicleId === v.id).map((t) => t.id)),
 }
 
@@ -371,7 +312,7 @@ const trips: RecordType<Trip> = {
     { label: 'Drop-off', of: (t) => wita(t.dropoffAt) },
     { label: 'Destination', of: (t) => t.destination },
     { label: 'Vehicle', of: (t, s) => nameIn(s.vehicles, t.vehicleId) },
-    { label: 'Driver', of: (t, s) => nameIn(s.staff, t.driverId) },
+    { label: 'Driver', of: (t, s) => rideInfo(s, t).driver },
     { label: 'Status', of: (t) => t.status, kind: 'status' },
   ],
   status: (t) => t.status,
@@ -387,22 +328,16 @@ const trips: RecordType<Trip> = {
     { key: 'pickupAt', label: 'Pickup (WITA)', kind: 'time', initial: '13:00' },
     { key: 'dropoffAt', label: 'Drop-off (WITA)', kind: 'time', initial: '13:30' },
     { key: 'destination', label: 'Destination', kind: 'text' },
-    { key: 'vehicleId', label: 'Vehicle', kind: 'select', options: (s) => refs(s.vehicles.filter((v) => v.kind !== CONCEPT)) },
+    { key: 'vehicleId', label: 'Vehicle', kind: 'select', options: (s) => refs(s.vehicles.filter((v) => v.kind !== HELICOPTER)) },
     { key: 'driverId', label: 'Driver', kind: 'select', options: (s) => refs(s.staff.filter((x) => x.role === 'Driver')) },
   ],
   form: (t) => ({ label: t.label, pickupAt: wita(t.pickupAt), dropoffAt: wita(t.dropoffAt), destination: t.destination, vehicleId: t.vehicleId, driverId: t.driverId }),
   check: (f, s, id) => {
-    const errors: Form = {}
     if (f.dropoffAt! <= f.pickupAt!) return { dropoffAt: 'The drop-off must be after the pickup' }
-    const [from, to] = [at(f.pickupAt!), at(f.dropoffAt!)]
-    const clash = (key: 'vehicleId' | 'driverId') => s.trips.find((t) => t.id !== id && t[key] === f[key] && !['Cancelled', 'Completed', 'Verified'].includes(t.status) && overlaps(t.pickupAt, t.dropoffAt, from, to))
-    const car = clash('vehicleId')
-    if (car) errors.vehicleId = `Already on ${car.id}, ${wita(car.pickupAt)}–${wita(car.dropoffAt)}`
-    const driver = s.staff.find((x) => x.id === f.driverId)
-    const busy = clash('driverId')
-    if (driver && expired(driver, s)) errors.driverId = `Certificate expired on ${driver.certificationValidUntil}`
-    else if (driver && (isBefore(from, driver.shiftStart) || isBefore(driver.shiftEnd, to))) errors.driverId = `Works ${wita(driver.shiftStart)}–${wita(driver.shiftEnd)} only`
-    else if (busy) errors.driverId = `Already on ${busy.id}, ${wita(busy.pickupAt)}–${wita(busy.dropoffAt)}`
+    const errors: Form = {}
+    const clash = tripClash(s, { vehicleId: f.vehicleId!, driverId: f.driverId!, pickupAt: at(f.pickupAt!), dropoffAt: at(f.dropoffAt!) }, id)
+    if (clash.vehicleId) errors.vehicleId = clash.vehicleId
+    if (clash.driverId) errors.driverId = clash.driverId
     return errors
   },
   prefix: () => 'TRP',
@@ -420,7 +355,7 @@ const parking: RecordType<ParkingReservation> = {
     { label: 'Plate', of: (r) => r.plate },
     { label: 'Bay', of: (r) => r.slotId },
     { label: 'Zone', of: (r) => r.slotId.slice(0, 2) },
-    { label: 'Booked by', of: (r) => (r.lineId ? 'Guest order (valet)' : 'Parking desk') },
+    { label: 'Booked by', of: (r) => (r.lineId ? 'Guest order (valet)' : r.guestId ? 'Guest app' : r.walkIn ? 'Walk-in' : 'Parking desk') },
     { label: 'Plate check', of: (r) => (r.anpr === 'matched' ? 'Camera match' : r.anpr === 'manual' ? 'By hand' : 'Not yet') },
     { label: 'Status', of: (r) => r.status, kind: 'status' },
   ],
@@ -483,7 +418,8 @@ const tenants: RecordType<Tenant> = {
   inUse: (t) => story(t.id) ?? (t.settlement ? `${t.settlement.id} already uses these numbers.` : undefined),
 }
 
-const TYPES = { flights, guests, staff, assets, workOrders, vehicles, trips, parking, customers: accountType, tenants }
+const TYPES = { flights, guests, staff, assets, workOrders, vehicles, trips, parking, customers: accountType, tenants, loungeBookings, loungeMenu, spareParts, pmPlans }
+export type { Column, Field, Form } from './recordKit'
 export type RecordTypeId = keyof typeof TYPES
 export type AnyRecord = { id: string }
 /** Each type only ever receives records from its own `list`, so the shared view can drop the exact record shape. */

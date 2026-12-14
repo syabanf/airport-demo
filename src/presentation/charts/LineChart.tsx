@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { cn } from '@/lib/cn'
+import { tickText } from '@/lib/format'
 import { useSize } from '../hooks/useSize'
 import { niceScale, smoothPath } from './geometry'
 
@@ -19,7 +20,7 @@ interface LineChartProps {
   labels: readonly string[]
   series: readonly LineSeries[]
   format: (value: number) => string
-  /** Axis tick text; defaults to the plain number. */
+  /** Axis tick text; defaults to the short number. */
   tick?: (value: number) => string
   height?: number
   /** Fixed scale top; defaults to a clean value above the data. */
@@ -41,7 +42,7 @@ export function LineChart({
   labels,
   series,
   format,
-  tick = String,
+  tick = tickText,
   height = 240,
   max,
   surface = 'card',
@@ -60,6 +61,8 @@ export function LineChart({
   const plotH = height - PAD.top - PAD.bottom
   const stepX = labels.length > 1 ? plotW / (labels.length - 1) : 0
   const x = (i: number) => PAD.left + i * stepX
+  // Skips labels that would touch their neighbour. A time label needs about 38 pixels.
+  const every = Math.max(1, Math.ceil(38 / (stepX || 38)))
   const y = (v: number) => PAD.top + (1 - v / top) * plotH
   const baseline = PAD.top + plotH
 
@@ -115,17 +118,20 @@ export function LineChart({
               </text>
             </g>
           ))}
-          {labels.map((l, i) => (
-            <text
-              key={l}
-              x={x(i)}
-              y={height - 6}
-              textAnchor="middle"
-              className={cn('text-[11px]', onCard ? (i === index ? 'fill-fg' : 'fill-subtle') : 'fill-current opacity-70')}
-            >
-              {l}
-            </text>
-          ))}
+          {labels.map(
+            (l, i) =>
+              i % every === 0 && (
+                <text
+                  key={l}
+                  x={x(i)}
+                  y={height - 6}
+                  textAnchor="middle"
+                  className={cn('text-[11px]', onCard ? (i === index ? 'fill-fg' : 'fill-subtle') : 'fill-current opacity-70')}
+                >
+                  {l}
+                </text>
+              ),
+          )}
           {index !== null && (
             <line
               x1={x(index)}

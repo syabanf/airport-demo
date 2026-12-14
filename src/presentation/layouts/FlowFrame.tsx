@@ -14,7 +14,7 @@ const SECTIONS = CHAPTERS.map((chapter) => ({ ...chapter, from: POINTS.indexOf(c
 /** Title, narration and button label for the stop on screen. */
 function useStop() {
   const { flow } = useFlow()
-  if (!flow) return { kicker: 'Bali Exclusive Airport', title: 'A private jet is coming', text: 'It lands here, in Pengambengan, Bali. Press the red button to run the airport.', story: 'You will visit 6 parts of the airport, 29 short stops in all. Each stop opens its page and puts a red ring around the part to look at.', button: 'Start' }
+  if (!flow) return { kicker: 'Bali Exclusive Airport', title: 'A private jet is coming', text: 'It lands here, in Pengambengan, Bali. Press the red button to run the airport.', story: `You will visit ${CHAPTERS.length} parts of the airport, ${POINTS.length} short stops in all. Each stop opens its page and puts a red ring around the part to look at.`, button: 'Start' }
   const point = POINTS[flow.at]
   if (!point) return { kicker: 'Finished', title: 'You ran the whole airport', text: 'The guests are happy, the work is checked and the bill is paid.', story: 'The page shows the totals for this visit. Press Start again to go back to 09:00, or pick a module above.', button: 'Start again' }
   const waiting = point.action && !flow.done
@@ -37,7 +37,7 @@ function Panel({ onShow }: { onShow: () => void }) {
         </Button>
       </div>
 
-      <nav aria-label="Modules" className="grid grid-cols-6 gap-1.5">
+      <nav aria-label="Modules" className="grid grid-cols-8 gap-1 lg:grid-cols-4 lg:gap-1.5">
         {SECTIONS.map((s) => {
           const passed = at >= s.from + s.points.length
           const current = s === section
@@ -69,7 +69,7 @@ function Panel({ onShow }: { onShow: () => void }) {
               const index = section.from + i
               const done = index < at || (index === at && flow?.done)
               return (
-                <li key={p.fr}>
+                <li key={p.title}>
                   <button
                     type="button"
                     aria-current={index === at ? 'step' : undefined}

@@ -1,3 +1,6 @@
+import type { Priority } from './cmms'
+import type { ModuleState } from './modules'
+
 /** The canonical demo state. Every screen reads it; only `run()` in commands.ts writes it. */
 
 export type RoleId =
@@ -10,6 +13,8 @@ export type RoleId =
   | 'dispatcher'
   | 'financeMaker'
   | 'financeChecker'
+  | 'airside'
+  | 'avsec'
   | 'guest'
 /** Demo Studio and mock feeds act as `system`. */
 export type Actor = RoleId | 'system'
@@ -36,6 +41,12 @@ export interface Flight {
   updatedAt: string
   accountId?: string
   stand?: string
+  /** Filled for flights that come from an approved slot request; others derive these facts. */
+  registration?: string
+  pax?: number
+  place?: string
+  /** Minutes the aircraft needs its stand. */
+  groundMin?: number
 }
 
 export interface Account {
@@ -43,14 +54,17 @@ export interface Account {
   name: string
   type: 'charter' | 'operator' | 'corporate'
 }
+export type Language = 'ID' | 'EN' | 'ZH' | 'JA'
 export interface Guest {
   id: string
   name: string
   accountId: string
-  language: 'ID' | 'EN'
+  language: Language
   preference: string
   tier: 'VIP' | 'CIP'
   biometricConsent: boolean
+  /** The concierge sees where the guest is only while this is on. */
+  sharesPosition?: boolean
   consentUpdatedAt?: string
 }
 export interface Journey {
@@ -103,13 +117,16 @@ export interface ServiceLine {
 export type TaskStatus = 'Unassigned' | 'Scheduled' | 'Blocked' | 'InProgress' | 'Submitted' | 'Verified' | 'Cancelled'
 export interface Task {
   id: string
+  /** Empty for a task the supervisor added by hand. */
   lineId: string
+  /** Set on a task added by hand. Order tasks find their flight through the order. */
+  flightId?: string
   name: string
   startAt: string
   endAt: string
   status: TaskStatus
   requiredSkill: string
-  assetType?: 'GPU'
+  assetType?: string
   checklist: { label: string; done: boolean }[]
   actualStart?: string
   actualEnd?: string
@@ -172,11 +189,29 @@ export interface Telemetry {
 export type WorkOrderStatus = 'Draft' | 'Approved' | 'Assigned' | 'InProgress' | 'PendingVerification' | 'Closed'
 export interface WorkOrder {
   id: string
-  assetId: string
+  /** Missing when the work is on a device that belongs to no asset. */
+  assetId?: string
+  /** Set when the work is on a device and not on the whole asset. */
+  deviceId?: string
   type: 'Corrective' | 'Preventive' | 'Condition-based'
   title: string
+  note?: string
   status: WorkOrderStatus
+  priority?: Priority
+  /** The named technician. Empty until somebody is assigned. */
   ownerId: string
+  /** Where the order came from: a fault report, a preventive plan or a coastal inspection point. */
+  mrId?: string
+  planId?: string
+  pointId?: string
+  /** Orders a person opens carry one, and it must be finished before verification. */
+  checklist?: { label: string; done: boolean }[]
+  parts?: { partId: string; qty: number; price: number }[]
+  labourMin?: number
+  downtimeMin?: number
+  failureCode?: string
+  rootCause?: string
+  evidence?: { label: string; at: string }[]
   dueAt: string
   createdAt: string
   inspectionResult?: 'pass' | 'fail'
@@ -188,7 +223,7 @@ export interface WorkOrder {
 export interface Vehicle {
   id: string
   name: string
-  kind: 'Executive Van' | 'Executive Sedan' | 'Shuttle' | 'Helicopter (partner)'
+  kind: 'Executive Van' | 'Executive Sedan' | 'Shuttle' | 'Taxi' | 'Helicopter (partner)'
   seats: number
   status: 'available' | 'assigned' | 'in-service'
   partnerId?: string
@@ -207,6 +242,12 @@ export interface Trip {
   status: TripStatus
   destination: string
   version: number
+  /** Set on trips booked at the transport desk. Other trips follow the partner contract or a service order. */
+  fare?: number
+  passengers?: number
+  receiptId?: string
+  /** Helicopter trips need a weather check before they are confirmed. */
+  weather?: { at: string; label: string; detail: string; go: boolean }
 }
 export interface ParkingSlot {
   id: string
@@ -222,22 +263,50 @@ export interface ParkingReservation {
   plate: string
   status: 'Reserved' | 'Occupied' | 'Released'
   anpr?: 'matched' | 'manual'
+  /** A guest who booked the bay in the app. Valet bays point to their order line instead. */
+  guestId?: string
+  walkIn?: boolean
+  enteredAt?: string
+  /** When the exit camera read the plate. The car waits at the barrier until the fee is settled. */
+  exitAt?: string
+  leftAt?: string
+  paid?: number
+  paidAt?: string
+  receiptId?: string
+  charging?: { from: string; to?: string }
 }
 export interface Lounge {
   id: string
   name: string
   locationId: string
   capacity: number
-  occupied: number
+  /** Seats taken out of use, set from Demo Studio to show a full lounge. */
+  blocked: number
 }
+export type LoungePackageId = 'ACCESS' | 'SUITE' | 'REFRESH'
+/** A lounge booking. Its pass code opens the door once, inside its window. */
 export interface Reservation {
   id: string
-  lineId: string
+  code: string
+  /** Set when a service order made the booking: the order line carries the bill. */
+  lineId?: string
   loungeId: string
+  packageId: LoungePackageId
+  guestName: string
+  guestId?: string
+  accountId?: string
   quantity: number
   startAt: string
   endAt: string
-  status: 'Reserved' | 'CheckedIn' | 'Completed' | 'Released'
+  status: 'Reserved' | 'CheckedIn' | 'Completed' | 'Cancelled' | 'NoShow'
+  source: 'order' | 'app' | 'desk' | 'walk-in'
+  /** Filled at check-in. */
+  seats: string[]
+  checkedInAt?: string
+  checkedOutAt?: string
+  amount: number
+  payment: 'Order' | 'Unpaid' | 'Paid' | 'Account'
+  note: string
 }
 
 export type AlertStatus = 'New' | 'Acknowledged' | 'Assigned' | 'Resolved'
@@ -247,7 +316,7 @@ export interface Alert {
   title: string
   detail: string
   severity: 'info' | 'warning' | 'critical'
-  origin: 'rule' | 'AI-assisted rule' | 'feed'
+  origin: 'rule' | 'AI-assisted rule' | 'feed' | 'simulation'
   status: AlertStatus
   raisedAt: string
   acknowledgedAt?: string
@@ -261,8 +330,20 @@ export interface ResponseAction {
   owner: RoleId
   /** The proposal or record whose approval completes this action. */
   linkedId?: string
+  /** The person who does it. */
+  staffId?: string
+  /** What the owner said when the work was finished. The duty manager still verifies it. */
+  report?: { at: string; text: string }
   done: boolean
   verified: boolean
+}
+/** Written after the incident is resolved: why it happened, what to change and who changes it. */
+export interface IncidentReview {
+  at: string
+  by: Actor
+  cause: string
+  lessons: string
+  followUps: { text: string; staffId: string }[]
 }
 export interface Incident {
   id: string
@@ -278,6 +359,12 @@ export interface Incident {
   chronology: { at: string; actor: Actor; text: string }[]
   closeReason?: string
   coordinationApproved?: boolean
+  /** Filled when a person reported it without an alert. */
+  detail?: string
+  location?: string
+  reportedBy?: Actor
+  escalatedAt?: string
+  review?: IncidentReview
 }
 
 export interface Proposal {
@@ -294,7 +381,8 @@ export interface Proposal {
 export type ChargeStatus = 'Eligible' | 'Reserved' | 'Billed'
 export interface Charge {
   id: string
-  sourceType: 'serviceLine' | 'flightMovement'
+  /** `sale` covers lounge, POS and parking bills charged to an account. */
+  sourceType: 'serviceLine' | 'flightMovement' | 'sale' | 'concession'
   sourceId: string
   accountId: string
   code: string
@@ -303,6 +391,8 @@ export interface Charge {
   unitPrice: number
   tariffVersionId: string
   amount: number
+  /** How the amount was worked out, for charges a rule created. */
+  formula?: string
   cost: number
   status: ChargeStatus
   invoiceId?: string
@@ -314,11 +404,14 @@ export interface Invoice {
   status: InvoiceStatus
   chargeIds: string[]
   subtotal: number
+  /** VAT on the taxable lines. 0 on service invoices, which are exempt in the demo. */
+  tax: number
   makerRole: RoleId
   checkerRole?: RoleId
   createdAt: string
   issuedAt?: string
   rejectReason?: string
+  remindedAt?: string
   erpStatus: 'NotReady' | 'Pending' | 'Posted' | 'Error'
   erpAttempts: number
   history: { at: string; actor: Actor; text: string }[]
@@ -330,13 +423,30 @@ export interface Payment {
   amount: number
   recordedAt: string
   status: 'Matched' | 'Partial' | 'Exception'
+  /** Set when the payment came through the payment dialog. Bank transfers have none. */
+  receiptId?: string
+  /** How finance settled an exception. */
+  resolution?: string
 }
 export interface TariffVersion {
   id: string
   validFrom: string
-  status: 'Active' | 'Draft' | 'Superseded'
+  status: 'Active' | 'Draft' | 'Superseded' | 'Rejected'
   prices: Record<ServiceCode, number>
+  /** Absent on versions that did not change them. `parkingTariff()` and `fastTrackPrice()` fall back to the base rate. */
+  parking?: ParkingTariff
+  fastTrack?: number
   note: string
+  rejectReason?: string
+}
+export interface ParkingTariff {
+  firstHour: number
+  nextHour: number
+  dayMax: number
+  /** Entry between these WITA times pays the multiplier. */
+  peakFrom: string
+  peakTo: string
+  peakMultiplier: number
 }
 export interface Tenant {
   id: string
@@ -361,6 +471,7 @@ export interface Recommendation {
   reason?: string
 }
 
+export type FeedbackSource = 'survey' | 'app' | 'review'
 export interface Feedback {
   id: string
   guestId: string
@@ -369,6 +480,8 @@ export interface Feedback {
   sentiment: 'positive' | 'neutral' | 'negative'
   at: string
   followUp?: 'open' | 'done'
+  source?: FeedbackSource
+  reply?: { at: string; text: string }
 }
 
 export interface DomainEvent {
@@ -398,7 +511,7 @@ export interface Flow {
   done: boolean
 }
 
-export interface DemoState {
+export interface DemoState extends ModuleState {
   schema: number
   seedVersion: string
   clock: string

@@ -1,29 +1,149 @@
 import { Link } from 'react-router'
+import { ClipboardPlus, MapPin, Undo2 } from 'lucide-react'
+import { batteryOf, returning, unitFix, type UnitFix } from '@/domain/gse'
 import { gseAvailability } from '@/domain/kpi'
 import type { Asset } from '@/domain/model'
-import { GSE_TRACK } from '@/domain/samples'
 import { wita } from '@/domain/time'
+import { liveAssignment } from '@/domain/workforce'
 import { cn } from '@/lib/cn'
 import { percent, ratioText } from '@/lib/format'
-import { Kpi, KpiRow, PageIntro, RecLink, Status } from '../../business/parts'
-import { useDemo } from '../../hooks/demo'
+import { Kpi, KpiRow, PageIntro, RecLink, RoleHint, SimTag, Status } from '../../business/parts'
+import { ReportFault } from '../../business/ReportFault'
+import { useAct, useDemo } from '../../hooks/demo'
 import { useParam } from '../../hooks/useParam'
+import { Tag } from '../../ui/Badge'
+import { Button } from '../../ui/Button'
 import { buttonStyles } from '../../ui/buttonStyles'
 import { Card, CardHeader } from '../../ui/Card'
 import { Meter } from '../../ui/Meter'
-import {BackupButton } from './parts'
+import { menuItem, Popover } from '../../ui/Popover'
+import { GseMap } from './GseMap'
+import { BackupButton, canPlan, staffName, windowText } from './parts'
 
-const ZONES = [
-  { label: 'GSE park', x: 6, y: 40, w: 30, h: 16 },
-  { label: 'Apron demo stands', x: 20, y: 22, w: 46, h: 14 },
-  { label: 'Utility', x: 58, y: 4, w: 36, h: 14 },
-  { label: 'Runway (generic)', x: 4, y: 2, w: 50, h: 6 },
-]
+const ZONE_TEXT: Record<UnitFix['zone'], string> = { yard: 'In the GSE yard', apron: 'On the apron', outside: 'Outside the geofence' }
 
-function dotClass(a: Asset) {
-  if (a.availability === 'MaintenanceHold' || a.availability === 'UnderMaintenance' || a.availability === 'OutOfService') return 'fill-danger'
-  if (a.health === 'Warning') return 'fill-warning'
-  return a.availability === 'Assigned' ? 'fill-accent' : 'fill-success'
+/** Tasks that can take this unit: the type fits and nobody works on them yet. */
+function AssignToTask({ unit }: { unit: Asset }) {
+  const { state } = useDemo()
+  const { act } = useAct()
+  const tasks = state.tasks.filter((t) => canPlan(t) && (!t.assetType || t.assetType === unit.type) && liveAssignment(state, t.id)?.assetId !== unit.id)
+  return (
+    <Popover
+      width="w-72"
+      align="left"
+      trigger={(props) => (
+        <Button {...props} size="sm" variant="solid" disabled={unit.availability !== 'Available'} title={unit.availability === 'Available' ? undefined : 'Only an available unit can take a task'}>
+          <ClipboardPlus aria-hidden className="size-3.5" /> Assign to task
+        </Button>
+      )}
+    >
+      {(close) =>
+        tasks.length ? (
+          tasks.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={menuItem}
+              onClick={() => {
+                close()
+                act({ type: 'assignTask', taskId: t.id, assetId: unit.id }, `${unit.id} set for ${t.id}`)
+              }}
+            >
+              <span>
+                <span className="block font-medium text-fg">{t.name}</span>
+                <span className="block text-xs text-muted">
+                  {t.id} · {windowText(t)} · {staffName(state, liveAssignment(state, t.id)?.staffId)}
+                </span>
+              </span>
+            </button>
+          ))
+        ) : (
+          <p className="p-3 text-sm text-body">
+            No open task needs a {unit.type}.{' '}
+            <Link to="/ground" className="font-medium text-accent-text underline">
+              Add one in Dispatch
+            </Link>
+          </p>
+        )
+      }
+    </Popover>
+  )
+}
+
+function UnitPanel({ unit }: { unit: Asset }) {
+  const { state } = useDemo()
+  const { act, actAs } = useAct()
+  const fix = unitFix(state, unit)
+  const move = returning(state, unit.id)
+  const battery = batteryOf(state, unit)
+  const history = state.assignments.filter((a) => a.assetId === unit.id).toReversed()
+  const blocked = state.tasks.filter((t) => t.status === 'Blocked' && liveAssignment(state, t.id)?.assetId === unit.id)
+  const workOrder = state.workOrders.findLast((w) => w.assetId === unit.id && w.status !== 'Closed')
+  const facts = [
+    ['Last fix', `${wita(fix.at)} WITA, ${fix.source}`],
+    ['Place', move ? `Returns to the yard, there at ${wita(move.arriveAt)}` : ZONE_TEXT[fix.zone]],
+    ['Battery', battery === undefined ? 'No battery' : `${battery}%`],
+    ['Tracker', fix.tracker ? <RecLink key="d" id={fix.tracker.id} /> : 'None, staff scan the tag'],
+  ] as const
+  return (
+    <div className="space-y-4 text-sm">
+      <p className="flex flex-wrap gap-2">
+        <Status status={unit.availability} />
+        <Status status={unit.health} />
+        {fix.zone === 'outside' && <Tag tone="danger">Outside the geofence</Tag>}
+      </p>
+      {unit.holdReason && <p className="rounded-panel bg-danger-soft px-3 py-2 text-xs text-danger">Engineer hold: {unit.holdReason}</p>}
+      {fix.tracker && !fix.live && <p className="rounded-panel bg-warning-soft px-3 py-2 text-xs text-warning">The tracker is silent. The map shows the last position.</p>}
+      <dl className="grid grid-cols-2 gap-3">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt className="text-xs text-muted">{name}</dt>
+            <dd className="font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {blocked.map((t) => (
+        <div key={t.id} className="rounded-panel bg-raised p-3">
+          <p className="mb-2 text-xs text-muted">
+            <RecLink id={t.id} /> is blocked: {t.blockedReason}
+          </p>
+          <BackupButton task={t} />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <AssignToTask unit={unit} />
+        <Button size="sm" disabled={fix.zone === 'yard' || !!move} title={fix.zone === 'yard' ? 'The unit is in the yard' : undefined} onClick={() => act({ type: 'callToYard', assetId: unit.id }, `${unit.id} called back`)}>
+          <Undo2 aria-hidden className="size-3.5" /> Call back to yard
+        </Button>
+        <ReportFault module="M5" location="Apron" assetId={unit.id} subject={`${unit.name} (${unit.id})`} />
+        <RoleHint role="supervisor" />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Link to={`/assets/${unit.id}`} className={buttonStyles({ variant: 'ghost', size: 'sm' })}>
+          Open asset
+        </Link>
+        {workOrder && (
+          <Link to={`/assets/work-orders/${workOrder.id}`} className={buttonStyles({ variant: 'ghost', size: 'sm' })}>
+            {workOrder.id}
+          </Link>
+        )}
+        {fix.tracker && fix.zone !== 'outside' && (
+          <Button size="sm" variant="ghost" onClick={() => actAs('system', { type: 'strayUnit', assetId: unit.id }, `${unit.id} left the geofence`)}>
+            Let it leave the geofence <SimTag />
+          </Button>
+        )}
+      </div>
+      {history.length > 0 && (
+        <ul className="space-y-1 border-t border-line pt-3 text-xs text-muted">
+          {history.map((a) => (
+            <li key={a.id} className="flex justify-between gap-2">
+              <RecLink id={a.taskId} /> {staffName(state, a.staffId)} <span>{a.state === 'AtRisk' ? 'At risk' : a.state}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 export function Gse() {
@@ -32,107 +152,46 @@ export function Gse() {
   const gse = state.assets.filter((a) => a.category === 'GSE')
   const current = gse.find((a) => a.id === selected)
   const avail = gseAvailability(state)
-  const assignmentsOf = (id: string) => state.assignments.filter((a) => a.assetId === id && a.state !== 'Replaced')
-  const blockedTasks = current ? state.tasks.filter((t) => t.status === 'Blocked' && state.assignments.some((a) => a.taskId === t.id && a.assetId === current.id && a.state === 'AtRisk')) : []
-  const workOrder = current ? [...state.workOrders].reverse().find((w) => w.assetId === current.id && w.status !== 'Closed') : undefined
-
+  const outside = gse.filter((a) => unitFix(state, a).zone === 'outside').length
   return (
     <>
-      <PageIntro>Track ground equipment on a generic apron plan. Equipment on maintenance hold never counts as available.</PageIntro>
+      <PageIntro>Every unit on a generic apron plan. Positions follow the demo clock, and a unit on maintenance hold never counts as available.</PageIntro>
       <KpiRow>
         <Kpi label="GSE availability" value={ratioText(avail.num, avail.den)} sub={`${avail.num} of ${avail.den} units`} basis="Available or assigned, not held / registered GSE" to="/assets/registry" />
         <Kpi label="Assigned now" value={gse.filter((a) => a.availability === 'Assigned').length} basis="GSE with an approved assignment" to="/ground" />
-        <Kpi label="On hold" value={gse.filter((a) => a.availability === 'MaintenanceHold' || a.availability === 'UnderMaintenance').length} tone={gse.some((a) => a.availability === 'MaintenanceHold') ? 'danger' : undefined} basis="Engineer-approved maintenance hold" to="/assets/work-orders" />
-        <Kpi label="Average utilisation" value={percent(gse.reduce((s, a) => s + a.utilisation, 0) / Math.max(1, gse.length), { digits: 0 })} basis="Productive time / available time, synthetic telematics" to="/ground/performance" />
+        <Kpi label="On hold" value={gse.filter((a) => a.availability === 'MaintenanceHold' || a.availability === 'UnderMaintenance').length} tone={gse.some((a) => a.availability === 'MaintenanceHold') ? 'danger' : undefined} basis="Held or under maintenance by the engineers" to="/assets/work-orders" />
+        <Kpi label="Outside the geofence" value={outside} tone={outside ? 'danger' : undefined} sub={outside ? 'call it back' : 'all units inside'} basis="Units with a last position off the apron and the yard" to="/ground/gse" />
       </KpiRow>
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title="Apron zone map" action={<span className="text-xs text-muted">Generic layout, not a facility plan · {wita(state.clock)} WITA</span>} />
-          <svg viewBox="0 0 100 60" role="img" aria-label="Generic apron plan with GSE positions" className="w-full rounded-panel bg-raised">
-            {ZONES.map((z) => (
-              <g key={z.label}>
-                <rect x={z.x} y={z.y} width={z.w} height={z.h} rx={1.5} className="fill-control stroke-line-strong" strokeWidth={0.2} />
-                <text x={z.x + 1} y={z.y + 2.6} className="fill-subtle" fontSize={1.8}>
-                  {z.label}
-                </text>
-              </g>
-            ))}
-            {gse.map((a) => {
-              const track = GSE_TRACK[a.id] ?? []
-              return <polyline key={`t-${a.id}`} points={track.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" className="stroke-subtle" strokeWidth={0.3} strokeDasharray="0.8 0.6" />
-            })}
-            {gse.map((a) => (
-              <g key={a.id} role="button" tabIndex={0} aria-label={`${a.name}, ${a.availability}`} className="cursor-pointer outline-none" onClick={() => setSelected(a.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setSelected(a.id)}>
-                <circle cx={a.pos.x} cy={a.pos.y} r={selected === a.id ? 2.2 : 1.6} className={dotClass(a)} stroke="var(--color-card)" strokeWidth={0.5} />
-                <text x={a.pos.x + 2.4} y={a.pos.y + 0.6} fontSize={1.8} className="fill-fg">
-                  {a.id.replace('AST-', '')}
-                </text>
-              </g>
-            ))}
-          </svg>
-          <p className="mt-2 flex flex-wrap gap-3 text-xs text-muted">
-            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-success" /> Available</span>
-            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-accent" /> Assigned</span>
-            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-warning" /> Condition warning</span>
-            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-danger" /> On hold</span>
-          </p>
+          <CardHeader title="Apron zone map" action={<span className="text-xs text-muted">Generic layout · {wita(state.clock)} WITA</span>} />
+          <GseMap units={gse} selected={selected} onPick={setSelected} />
         </Card>
-        <Card>
-          <CardHeader title={current ? current.name : 'Pick a unit'} />
-          {!current ? (
-            <p className="text-sm text-muted">Click a dot on the map or a card below.</p>
-          ) : (
-            <div className="space-y-3 text-sm">
-              <p className="flex flex-wrap gap-2">
-                <Status status={current.availability} />
-                <Status status={current.health} />
-              </p>
-              {current.holdReason && <p className="rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger">Engineer hold: {current.holdReason}</p>}
-              {blockedTasks.map((t) => (
-                <div key={t.id} className="rounded-xl bg-raised p-3">
-                  <p className="text-xs text-muted">
-                    <RecLink id={t.id} /> is blocked by this hold.
-                  </p>
-                  <div className="mt-2">
-                    <BackupButton task={t} />
-                  </div>
-                </div>
-              ))}
-              <div className="flex flex-wrap gap-2">
-                <Link to={`/assets/${current.id}`} className={buttonStyles({ variant: 'soft', size: 'sm' })}>
-                  Open asset
-                </Link>
-                {workOrder && (
-                  <Link to={`/assets/work-orders?id=${workOrder.id}`} className={buttonStyles({ variant: 'ghost', size: 'sm' })}>
-                    {workOrder.id} · {workOrder.status}
-                  </Link>
-                )}
-              </div>
-              <ul className="space-y-1 text-xs text-muted">
-                {assignmentsOf(current.id).map((a) => (
-                  <li key={a.id}>
-                    <span className="font-mono">{a.id}</span> on <RecLink id={a.taskId} /> · {a.state}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+        <Card className="self-start">
+          <CardHeader title={current?.name ?? 'Pick a unit'} action={current && <span className="font-mono text-xs text-muted">{current.id}</span>} />
+          {current ? <UnitPanel key={current.id} unit={current} /> : <p className="text-sm text-muted">Click a dot on the map or a card below.</p>}
         </Card>
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {gse.map((a) => {
-          const live = assignmentsOf(a.id).find((x) => x.state === 'Approved' || x.state === 'AtRisk')
+          const fix = unitFix(state, a)
+          const task = state.tasks.find((t) => t.status !== 'Verified' && t.status !== 'Cancelled' && liveAssignment(state, t.id)?.assetId === a.id)
+          const battery = batteryOf(state, a)
           return (
-            <button key={a.id} type="button" onClick={() => setSelected(a.id)} aria-pressed={selected === a.id} className={cn('rounded-card border bg-card p-4 text-left shadow-card transition-transform hover:-translate-y-1', selected === a.id ? 'border-accent' : 'border-line')}>
+            <button key={a.id} type="button" onClick={() => setSelected(a.id)} aria-pressed={selected === a.id} className={cn('min-w-0 cursor-pointer rounded-card border bg-card p-4 text-left shadow-card transition-transform hover:-translate-y-1', selected === a.id ? 'border-accent' : 'border-line')}>
               <span className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs text-muted">{a.id}</span>
+                <span className="truncate font-mono text-xs text-muted">{a.id}</span>
                 <Status status={a.availability} />
               </span>
               <span className="mt-2 block font-medium">{a.name}</span>
-              <span className="mt-1 block text-xs text-muted">
-                Health {a.healthScore}/100 · battery {a.battery ?? '—'}% · {live ? `on ${live.taskId}` : 'no assignment'}
+              <span className={cn('mt-1 flex items-center gap-1 text-xs', fix.zone === 'outside' ? 'text-danger' : 'text-muted')}>
+                <MapPin aria-hidden className="size-3.5" /> {ZONE_TEXT[fix.zone]} · {wita(fix.at)}
               </span>
-              <Meter value={a.utilisation} label={`${a.id} utilisation`} tone={a.availability === 'MaintenanceHold' ? 'accent' : 'fg'} className="mt-3" />
+              <span className="mt-1 block text-xs text-muted">
+                {battery !== undefined && `Battery ${battery}% · `}
+                {task ? `on ${task.id}` : 'no task'}
+              </span>
+              <Meter value={a.utilisation} label={`${a.id} utilisation`} className="mt-3" />
               <span className="mt-1 block text-[11px] text-muted tabular">Utilisation {percent(a.utilisation, { digits: 0 })}</span>
             </button>
           )

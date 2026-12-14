@@ -8,7 +8,7 @@ export function niceScale(max: number, count = 4): { top: number; ticks: number[
   const raw = max / count
   const magnitude = 10 ** Math.floor(Math.log10(raw))
   const step = (NICE_STEPS.find((s) => s * magnitude >= raw) ?? 10) * magnitude
-  return { top: step * count, ticks: Array.from({ length: count + 1 }, (_, i) => i * step) }
+  return { top: step * count, ticks: Array.from({ length: count + 1 }, (_, i) => Number((i * step).toPrecision(12))) }
 }
 
 export interface Point {

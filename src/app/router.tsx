@@ -12,6 +12,10 @@ const page =
 const ops = () => import('@/presentation/features/operations')
 const pax = () => import('@/presentation/features/passengers')
 const orders = () => import('@/presentation/features/orders')
+const lounge = () => import('@/presentation/features/lounge')
+const airside = () => import('@/presentation/features/airside')
+const security = () => import('@/presentation/features/security')
+const devices = () => import('@/presentation/features/devices')
 const ground = () => import('@/presentation/features/ground')
 const assets = () => import('@/presentation/features/assets')
 const mobility = () => import('@/presentation/features/mobility')
@@ -40,14 +44,35 @@ export const router = createBrowserRouter([
           { path: 'data', lazy: page(records, 'DataSummary') },
           { path: 'data/:type', lazy: page(records, 'RecordList') },
 
+          { path: 'devices', lazy: page(devices, 'Devices') },
+          { path: 'devices/:deviceId', lazy: page(devices, 'DeviceDetail') },
+
           { path: 'operations', lazy: page(ops, 'LiveOps') },
           { path: 'location', lazy: page(ops, 'Location') },
           { path: 'operations/twin', lazy: page(ops, 'Twin') },
           { path: 'operations/incidents', lazy: page(ops, 'Incidents') },
           { path: 'operations/simulator', lazy: page(ops, 'Simulator') },
 
+          { path: 'airside', lazy: page(airside, 'Schedule') },
+          { path: 'airside/slots', lazy: page(airside, 'Slots') },
+          { path: 'airside/stands', lazy: page(airside, 'Stands') },
+          { path: 'airside/acdm', lazy: page(airside, 'Acdm') },
+          { path: 'airside/safety', lazy: page(airside, 'RunwaySafety') },
+          { path: 'airside/weather', lazy: page(airside, 'Weather') },
+
+          { path: 'security', lazy: page(security, 'Surveillance') },
+          { path: 'security/perimeter', lazy: page(security, 'Perimeter') },
+          { path: 'security/access', lazy: page(security, 'Access') },
+          { path: 'security/screening', lazy: page(security, 'Screening') },
+          { path: 'security/emergency', lazy: page(security, 'Emergency') },
+          { path: 'security/sms', lazy: page(security, 'SafetyReports') },
+
           { path: 'passengers', lazy: page(pax, 'Journeys') },
-          { path: 'passengers/lounge', lazy: page(pax, 'Lounge') },
+          { path: 'passengers/requests', lazy: page(pax, 'Requests') },
+          { path: 'passengers/lounge', lazy: page(lounge, 'LoungeOverview') },
+          { path: 'passengers/lounge/bookings', lazy: page(lounge, 'LoungeBookings') },
+          { path: 'passengers/lounge/check-in', lazy: page(lounge, 'LoungeCheckIn') },
+          { path: 'passengers/lounge/pos', lazy: page(lounge, 'LoungePos') },
           { path: 'passengers/fbo', lazy: page(pax, 'Fbo') },
           { path: 'passengers/concierge', lazy: page(pax, 'Concierge') },
           { path: 'passengers/experience', lazy: page(pax, 'Experience') },
@@ -61,6 +86,10 @@ export const router = createBrowserRouter([
           { path: 'assets', lazy: page(assets, 'AssetOverview') },
           { path: 'assets/registry', lazy: page(assets, 'AssetRegistry') },
           { path: 'assets/work-orders', lazy: page(assets, 'WorkOrders') },
+          { path: 'assets/work-orders/:workOrderId', lazy: page(assets, 'WorkOrderDetail') },
+          { path: 'assets/requests', lazy: page(assets, 'Requests') },
+          { path: 'assets/pm', lazy: page(assets, 'PmPlans') },
+          { path: 'assets/parts', lazy: page(assets, 'Parts') },
           { path: 'assets/predictive', lazy: page(assets, 'Predictive') },
           { path: 'assets/energy', lazy: page(assets, 'Energy') },
           { path: 'assets/environment', lazy: page(assets, 'Environment') },
@@ -86,6 +115,13 @@ export const router = createBrowserRouter([
           { index: true, lazy: page(guest, 'GuestHome') },
           { path: 'itinerary', lazy: page(guest, 'GuestItinerary') },
           { path: 'services', lazy: page(guest, 'GuestServices') },
+          { path: 'lounge', lazy: page(guest, 'GuestLounge') },
+          { path: 'requests', lazy: page(guest, 'GuestRequests') },
+          { path: 'ride', lazy: page(guest, 'GuestRide') },
+          { path: 'bills', lazy: page(guest, 'GuestBills') },
+          { path: 'inbox', lazy: page(guest, 'GuestInbox') },
+          { path: 'map', lazy: page(guest, 'GuestMap') },
+          { path: 'track', lazy: page(guest, 'GuestTrack') },
           { path: 'concierge', lazy: page(guest, 'GuestConcierge') },
           { path: 'profile', lazy: page(guest, 'GuestProfile') },
         ],
@@ -96,6 +132,8 @@ export const router = createBrowserRouter([
         children: [
           { index: true, lazy: page(staff, 'StaffHome') },
           { path: 'tasks/:taskId', lazy: page(staff, 'StaffTask') },
+          { path: 'requests', lazy: page(staff, 'StaffRequests') },
+          { path: 'scan', lazy: page(staff, 'StaffScan') },
           { path: 'messages', lazy: page(staff, 'StaffMessages') },
           { path: 'sync', lazy: page(staff, 'StaffSync') },
         ],

@@ -46,7 +46,6 @@ export const QUEUE = {
   areas: [
     { id: 'ciq', label: 'CIQ hall (reference)', forecast: [2, 3, 6, 9, 14, 11, 7, 5], low: [1, 2, 4, 6, 10, 8, 5, 3], high: [3, 5, 8, 12, 18, 14, 9, 7], capacity: 16 },
     { id: 'security', label: 'Security screening (reference)', forecast: [3, 4, 7, 8, 12, 10, 6, 4], low: [2, 3, 5, 6, 9, 7, 4, 3], high: [4, 6, 9, 11, 15, 13, 8, 6], capacity: 14 },
-    { id: 'lounge', label: 'Lounge A occupancy', forecast: [4, 4, 5, 6, 9, 10, 8, 6], low: [3, 3, 4, 5, 7, 8, 6, 5], high: [5, 5, 7, 8, 11, 12, 10, 8], capacity: 12 },
   ],
   slots: ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30'],
 }
@@ -58,12 +57,6 @@ export const TRAFFIC = {
   free: 16,
 }
 
-/** FR-M7-03: mock ferry timetable Gilimanuk–Ketapang. Information only, no booking. */
-export const FERRY = [
-  { id: 'FRY-1', depart: '11:30', arrive: '12:30', from: 'Gilimanuk', to: 'Ketapang', status: 'On time (simulated)' },
-  { id: 'FRY-2', depart: '12:15', arrive: '13:15', from: 'Gilimanuk', to: 'Ketapang', status: 'On time (simulated)' },
-  { id: 'FRY-3', depart: '13:00', arrive: '14:00', from: 'Gilimanuk', to: 'Ketapang', status: 'Delayed 15 min (simulated)' },
-]
 
 /** FR-M5-04: vendor scorecard history (last 6 weeks, share of tasks on time). */
 export const VENDOR_HISTORY = {

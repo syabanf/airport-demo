@@ -44,7 +44,7 @@ describe('demo acceptance (blueprint §16)', () => {
     expect(s.orders).toHaveLength(1)
     expect(s.lines.reduce((t, l) => t + l.qty * l.unitPrice, 0)).toBe(14_250_000)
     expect(s.tasks).toHaveLength(5)
-    expect(s.reservations).toHaveLength(1)
+    expect(s.reservations.filter((r) => r.lineId)).toHaveLength(1)
     expect(s.trips.filter((t) => t.journeyId === 'JRN-001')).toHaveLength(1)
     expect(s.parkingReservations.filter((p) => p.lineId)).toHaveLength(1)
   })
@@ -53,7 +53,7 @@ describe('demo acceptance (blueprint §16)', () => {
     const s = booked()
     const again = ok(s, 'concierge', { type: 'confirmOrder', orderId: 'ORD-001', quoteVersion: 1 })
     expect(again.tasks).toHaveLength(5)
-    expect(again.reservations).toHaveLength(1)
+    expect(again.reservations.filter((r) => r.lineId)).toHaveLength(1)
     const sameId = run(s, 'concierge', { requestId: s.processedRequests.at(-1) ?? '', type: 'confirmOrder', orderId: 'ORD-001', quoteVersion: 1 })
     expect(sameId.state).toBe(s)
   })
@@ -241,15 +241,15 @@ describe('exception library (blueprint §13.4)', () => {
     s = ok(s, 'concierge', { type: 'quoteOrder', journeyId: 'JRN-001', codes: [...ALL] })
     expect(no(s, 'concierge', { type: 'confirmOrder', orderId: 'ORD-001', quoteVersion: 1 })).toContain('Lounge B')
     s = ok(s, 'concierge', { type: 'confirmOrder', orderId: 'ORD-001', quoteVersion: 1, loungeId: 'LNG-B' })
-    expect(s.reservations[0]?.loungeId).toBe('LNG-B')
+    expect(s.reservations.find((r) => r.id === 'RES-001')?.loungeId).toBe('LNG-B')
   })
 
   it('workforce conflict and expired certification are refused with a reason', () => {
     let s = booked()
     s = ok(s, 'supervisor', { type: 'generatePlan' })
     s = ok(s, 'supervisor', { type: 'approveProposal', proposalId: 'PRP-001' })
-    expect(no(s, 'supervisor', { type: 'reassignTask', taskId: 'TSK-003', staffId: 'ST-010' })).toContain('certification expired')
-    expect(no(s, 'supervisor', { type: 'reassignTask', taskId: 'TSK-003', staffId: 'ST-002' })).toContain('already on TSK-001')
+    expect(no(s, 'supervisor', { type: 'assignTask', taskId: 'TSK-003', staffId: 'ST-010' })).toContain('certification expired')
+    expect(no(s, 'supervisor', { type: 'assignTask', taskId: 'TSK-003', staffId: 'ST-002' })).toContain('already on TSK-001')
   })
 
   it('unacknowledged alerts escalate after 10 and 20 minutes', () => {
@@ -292,8 +292,9 @@ describe('guided flow', () => {
       expect(previousStop(flow) ?? null).not.toEqual(flow)
       flow = nextStop(flow)
     }
-    expect(seen).toEqual(POINTS.map((p) => p.fr))
-    expect(seen).toHaveLength(29)
+    expect(seen).toEqual([...new Set(POINTS.map((p) => p.fr))])
+    expect(seen).toHaveLength(43)
+    expect(new Set(POINTS.map((p) => p.title)).size).toBe(POINTS.length)
   })
 
   it('every stop replays from the baseline without a refusal', () => {
@@ -305,6 +306,7 @@ describe('guided flow', () => {
     expect(s.invoices).toHaveLength(1)
     expect(s.invoices[0]).toMatchObject({ subtotal: 14_250_000, status: 'Paid', erpStatus: 'Posted' })
     expect(s.incidents.map((i) => i.status)).toEqual(['Closed', 'Closed'])
+    expect(s.alerts.filter((a) => a.status === 'New')).toEqual([])
     expect(s.lines.every((l) => l.status === 'Billed')).toBe(true)
     expect(wita(s.trips.find((t) => t.id === 'TRP-001')?.pickupAt ?? '')).toBe('10:50')
     expect(s.reservations[0]).toMatchObject({ loungeId: 'LNG-A', quantity: 2 })

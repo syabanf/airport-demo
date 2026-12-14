@@ -29,7 +29,7 @@ export function useAct() {
   const toast = useToast()
   const report = useCallback(
     (r: Result, title?: string, retry?: () => void) => {
-      if (r.ok) toast({ title: title ?? r.message ?? 'Saved', description: title && r.message ? r.message : r.events[0]?.summary })
+      if (r.ok) toast({ tone: r.refused ? 'danger' : 'success', title: title ?? r.message ?? 'Saved', description: title && r.message ? r.message : r.events[0]?.summary })
       else {
         const needs = r.error.needs
         toast({

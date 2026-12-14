@@ -1,18 +1,28 @@
-import { Link, useSearchParams } from 'react-router'
-import { CloudSun, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Link } from 'react-router'
+import { CloudSun, PlaneTakeoff, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { airfieldStatus, flightInfo, weatherNow, type Condition } from '@/domain/airside'
+import { securityStatus } from '@/domain/avsec'
+import { ladder } from '@/domain/control'
 import { flightReadiness, gseAvailability, openIncidents, taskReadiness } from '@/domain/kpi'
-import type { DemoState, Feed, Task } from '@/domain/model'
-import { escalation } from '@/domain/rules'
-import { at, diffMin, wita } from '@/domain/time'
+import { seatedIn } from '@/domain/lounge'
+import type { DemoState, Feed, FeedId, Flight } from '@/domain/model'
+import { openFlights } from '@/domain/simulate'
+import { diffMin, wita } from '@/domain/time'
 import { cn } from '@/lib/cn'
 import { ratioText } from '@/lib/format'
+import { DeviceStrip } from '../../business/DeviceStrip'
 import { Kpi, KpiRow, PageIntro, RecLink, SimTag, Status, TableWrap, td, th } from '../../business/parts'
 import { useAct, useDemo } from '../../hooks/demo'
-import { Tag } from '../../ui/Badge'
+import { useParam } from '../../hooks/useParam'
+import { Dot, Tag } from '../../ui/Badge'
+import { BarList } from '../../ui/BarList'
 import { Button } from '../../ui/Button'
 import { buttonStyles } from '../../ui/buttonStyles'
 import { Card, CardHeader } from '../../ui/Card'
 import { EmptyState } from '../../ui/States'
+import { EscalationTag, ORIGIN, severityTone } from './AlertParts'
+import { FlightPanel } from './FlightPanel'
+import { ServiceTimeline } from './ServiceTimeline'
 
 const feedStale = (f: Feed) => f.status === 'stale' || f.status === 'offline'
 const age = (s: DemoState, f: Feed) => Math.max(0, diffMin(s.clock, f.updatedAt))
@@ -32,8 +42,7 @@ function FeedChip({ feed }: { feed: Feed }) {
 
 function FlightTable() {
   const { state } = useDemo()
-  const [params] = useSearchParams()
-  const focus = params.get('flight')
+  const [focus] = useParam('flight')
   const aodbStale = feedStale(state.feeds.find((f) => f.id === 'aodb') as Feed)
   return (
     <Card className="lg:col-span-2">
@@ -71,11 +80,11 @@ function FlightTable() {
                   {f.previousEstimate && <span className="mr-1 text-muted line-through">{wita(f.previousEstimate)}</span>}
                   <span className="font-semibold">{wita(f.estimatedAt)}</span>
                 </td>
-                <td className={cn(td, 'tabular')}>{delta === 0 ? '—' : <Tag tone={delta > 0 ? 'warning' : 'info'}>{`${delta > 0 ? '+' : ''}${delta} min`}</Tag>}</td>
+                <td className={cn(td, 'tabular')}>{delta === 0 ? <span className="text-xs text-muted">On time</span> : <Tag tone={delta > 0 ? 'warning' : 'info'}>{`${delta > 0 ? '+' : ''}${delta} min`}</Tag>}</td>
                 <td className={td}>
                   <Status status={flightReadiness(state, f)} />
                 </td>
-                <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-xs text-muted">None</span>}</td>
+                <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-xs text-muted">No guests booked</span>}</td>
               </tr>
             )
           })}
@@ -84,8 +93,6 @@ function FlightTable() {
     </Card>
   )
 }
-
-const ESCALATION = ['', 'Escalated to duty lead', 'Escalated to airport GM'] as const
 
 function AlertQueue() {
   const { state } = useDemo()
@@ -98,98 +105,87 @@ function AlertQueue() {
         <EmptyState title="No open alerts">Demo Studio can send the AODB ETA change or a telemetry sample.</EmptyState>
       ) : (
         <ul className="space-y-2">
-          {alerts.map((a, i) => {
-            const level = escalation(a, state.clock)
-            return (
-              <li key={a.id} className={cn('rounded-panel p-3', i === 0 && a.status === 'New' ? 'bg-accent-soft' : 'bg-raised')}>
-                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                  {a.title}
-                  <Tag tone={a.severity === 'critical' ? 'danger' : 'warning'}>{a.severity}</Tag>
+          {alerts.map((a, i) => (
+            <li key={a.id} className={cn('rounded-panel p-3', i === 0 && a.status === 'New' ? 'bg-accent-soft' : 'bg-raised')}>
+              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                {a.title}
+                <Tag tone={severityTone(a.severity)}>{a.severity}</Tag>
+              </p>
+              <p className="mt-1 text-xs text-body">{a.detail}</p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span className="tabular">{wita(a.raisedAt)} WITA</span>· {ORIGIN[a.origin]}
+                <EscalationTag step={ladder(a, state.clock)} />
+              </p>
+              {a.impactRefs.length > 0 && (
+                <p className="mt-1.5 flex flex-wrap gap-2">
+                  {a.impactRefs.slice(0, 5).map((r) => (
+                    <RecLink key={r} id={r} />
+                  ))}
                 </p>
-                <p className="mt-1 text-xs text-body">{a.detail}</p>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <span className="tabular">{wita(a.raisedAt)} WITA</span>· {a.origin}
-                  {level > 0 && <Tag tone="danger">{ESCALATION[level]}</Tag>}
-                </p>
-                {a.impactRefs.length > 0 && (
-                  <p className="mt-1.5 flex flex-wrap gap-2">
-                    {a.impactRefs.slice(0, 5).map((r) => (
-                      <RecLink key={r} id={r} />
-                    ))}
-                  </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {a.status === 'New' && (
+                  <Button size="sm" variant="solid" onClick={() => act({ type: 'acknowledgeAlert', alertId: a.id }, `${a.id} acknowledged`)}>
+                    Acknowledge
+                  </Button>
                 )}
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {a.status === 'New' && (
-                    <Button size="sm" variant="solid" onClick={() => act({ type: 'acknowledgeAlert', alertId: a.id }, `${a.id} acknowledged`)}>
-                      Acknowledge
-                    </Button>
-                  )}
-                  <Link to={a.incidentId ? `/operations/incidents?id=${a.incidentId}` : `/operations/incidents?alert=${a.id}`} className={buttonStyles({ size: 'sm' })}>
-                    {a.incidentId ? `Open ${a.incidentId}` : 'Review impact'}
-                  </Link>
-                </div>
-              </li>
-            )
-          })}
+                <Link to={a.incidentId ? `/operations/incidents?id=${a.incidentId}` : `/operations/incidents?alert=${a.id}`} className={buttonStyles({ size: 'sm' })}>
+                  {a.incidentId ? `Open ${a.incidentId}` : 'Review impact'}
+                </Link>
+              </div>
+            </li>
+          ))}
         </ul>
       )}
     </Card>
   )
 }
 
-const AXIS_START = at('09:30')
-const AXIS_MIN = 120
-const pos = (iso: string) => Math.min(100, Math.max(0, (diffMin(iso, AXIS_START) / AXIS_MIN) * 100))
-const BAR: Record<Task['status'], string> = {
-  Unassigned: 'bg-warning-soft text-warning',
-  Scheduled: 'bg-info-soft text-info-text',
-  Blocked: 'bg-danger text-white',
-  InProgress: 'bg-invert text-on-invert',
-  Submitted: 'bg-invert text-on-invert',
-  Verified: 'bg-success-soft text-success',
-  Cancelled: 'bg-control text-muted',
+const CONDITION_ICON = { weather: CloudSun, airfield: PlaneTakeoff, security: ShieldCheck }
+
+function ConditionTile({ icon, to, condition, feed, stale }: { icon: keyof typeof CONDITION_ICON; to: string; condition: Condition; feed: Feed; stale: string }) {
+  const { state } = useDemo()
+  const Icon = CONDITION_ICON[icon]
+  return (
+    <Link to={to} className="flex items-start gap-3 rounded-panel bg-raised p-3 text-sm hover:bg-control">
+      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 font-medium">
+          <Dot tone={feedStale(feed) ? 'warning' : condition.tone} /> {condition.label}
+        </span>
+        <span className="mt-0.5 block text-body">{condition.detail}</span>
+        <span className="block text-xs text-muted">{feedStale(feed) ? stale : `Updated ${age(state, feed)} min ago`}</span>
+      </span>
+    </Link>
+  )
 }
 
-function ServiceTimeline() {
+/** People on today's flights, from the passenger count of each aircraft. */
+function PassengersToday() {
   const { state } = useDemo()
-  const proposed = new Map(state.proposals.filter((p) => p.status === 'Pending' && p.kind === 'task-reschedule').flatMap((p) => p.items.map((i) => [i.targetId, i] as const)))
-  const ticks = ['09:30', '10:00', '10:30', '11:00', '11:30']
+  const pax = (flights: readonly Flight[]) => flights.reduce((t, f) => t + flightInfo(f).pax, 0)
+  const next = openFlights(state)
+  const done = state.flights.filter((f) => !next.includes(f))
+  const tiles: ReadonlyArray<readonly [string, number, string]> = [
+    ['On today\'s list', pax(state.flights), '/data/flights'],
+    ['Landed or left', pax(done), '/data/flights'],
+    ['Still to come', pax(next), '/data/flights'],
+    ['In the lounges now', state.lounges.reduce((t, l) => t + seatedIn(state, l.id), 0), '/passengers/lounge'],
+  ]
   return (
-    <Card className="lg:col-span-2">
-      <CardHeader title="DEMO-101 service timeline" action={<span className="text-xs text-muted">Pending changes shown dashed</span>} />
-      {state.tasks.length === 0 ? (
-        <EmptyState title="No tasks yet" action={<Link to="/passengers/JRN-001" className={buttonStyles({ size: 'sm', variant: 'solid' })}>Confirm the JRN-001 order</Link>}>
-          Tasks appear once the concierge confirms the service order.
-        </EmptyState>
-      ) : (
-        <div className="space-y-2">
-          <div className="relative ml-28 h-4 text-[11px] text-muted">
-            {ticks.map((t) => (
-              <span key={t} className="absolute -translate-x-1/2 tabular" style={{ left: `${pos(at(t))}%` }}>
-                {t}
-              </span>
-            ))}
-          </div>
-          {state.tasks.map((t) => {
-            const next = proposed.get(t.id)
-            return (
-              <Link key={t.id} to={`/ground?task=${t.id}`} className="flex items-center gap-2 rounded-xl hover:bg-raised">
-                <span className="w-26 shrink-0 truncate text-xs">
-                  <span className="font-mono text-muted">{t.id}</span> {t.name}
-                </span>
-                <span className="relative h-7 flex-1 rounded-lg bg-raised">
-                  {next?.newStart && next.newEnd && (
-                    <span className="absolute inset-y-0.5 rounded-md border-2 border-dashed border-warning" style={{ left: `${pos(next.newStart)}%`, width: `${pos(next.newEnd) - pos(next.newStart)}%` }} />
-                  )}
-                  <span className={cn('absolute inset-y-1 flex items-center truncate rounded-md px-1.5 text-[11px] font-medium', BAR[t.status])} style={{ left: `${pos(t.startAt)}%`, width: `${Math.max(4, pos(t.endAt) - pos(t.startAt))}%` }}>
-                    {t.status}
-                  </span>
-                </span>
-              </Link>
-            )
-          })}
-        </div>
-      )}
+    <Card>
+      <CardHeader title="Passengers today" action={<Link to="/passengers" className={buttonStyles({ size: 'sm' })}>Journeys</Link>} />
+      <ul className="mb-4 grid grid-cols-2 gap-2">
+        {tiles.map(([label, value, to]) => (
+          <li key={label}>
+            <Link to={to} className="block rounded-panel bg-raised px-3 py-2 hover:bg-control">
+              <span className="block text-xl font-medium tabular">{value}</span>
+              <span className="block text-xs text-muted">{label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <BarList empty="No more flights today." items={next.slice(0, 5).map((f) => ({ key: f.id, label: `${wita(f.estimatedAt)} ${f.displayNo} ${f.direction}`, value: flightInfo(f).pax, text: `${flightInfo(f).pax} guests`, to: `?flight=${f.id}` }))} />
     </Card>
   )
 }
@@ -199,20 +195,23 @@ export function LiveOps() {
   const ready = taskReadiness(state)
   const gse = gseAvailability(state)
   const staleFeeds = state.feeds.filter(feedStale)
-  const weather = state.feeds.find((f) => f.id === 'weather') as Feed
-  const avsec = state.feeds.find((f) => f.id === 'avsec') as Feed
+  const [flightId, setFlight] = useParam('flight')
+  const flight = state.flights.find((f) => f.id === flightId)
+  const feed = (id: FeedId) => state.feeds.find((f) => f.id === id) as Feed
   return (
     <>
       <PageIntro action={<Link to="/operations/incidents" className={buttonStyles({ variant: 'accent' })}>Alerts & incidents</Link>}>
-        One view of flights, service readiness, equipment and feeds. AOCC coordinates; each domain owner approves its own change.
+        One view of flights, guests, machines and feeds. The control room coordinates. Each owner approves their own change.
       </PageIntro>
+      <DeviceStrip module="M1" />
       <KpiRow>
         <Kpi label="Movements today" value={state.flights.length} sub={`${state.flights.filter((f) => f.status === 'delayed').length} delayed`} basis="Flight movements from the simulated AODB feed" to="/operations" />
         <Kpi label="Task readiness" value={ratioText(ready.num, ready.den)} sub={`${ready.num} of ${ready.den} tasks with a valid resource`} basis="Required tasks assigned with available, unheld resources / required tasks" to="/ground" tone={ready.num < ready.den ? 'warning' : undefined} />
         <Kpi label="Open incidents" value={openIncidents(state).length} sub={`${state.alerts.filter((a) => a.status === 'New').length} alerts not acknowledged`} basis="Incidents not closed" to="/operations/incidents" tone={openIncidents(state).length ? 'danger' : undefined} />
         <Kpi label="Feeds" value={`${state.feeds.length - staleFeeds.length}/${state.feeds.length}`} sub={staleFeeds.length ? `${staleFeeds.length} stale or offline` : 'All current (simulated)'} basis="Feeds updated within their window" to="/demo" tone={staleFeeds.length ? 'warning' : undefined} />
       </KpiRow>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {flight && <FlightPanel key={flight.id} flight={flight} onClose={() => setFlight(undefined)} />}
         <FlightTable />
         <AlertQueue />
         <ServiceTimeline />
@@ -232,24 +231,15 @@ export function LiveOps() {
               ))}
           </ul>
         </Card>
+        <PassengersToday />
         <Card>
           <CardHeader title="Weather & security" action={<SimTag />} />
-          <div className="space-y-2 text-sm">
-            <p className="flex items-start gap-3 rounded-panel bg-raised p-3">
-              <CloudSun aria-hidden className="mt-0.5 size-4 text-muted" />
-              <span>
-                29 °C, light crosswind, no advisory above informational.
-                <span className="block text-xs text-muted">{feedStale(weather) ? 'Stale: confirm with BMKG manually' : `Updated ${age(state, weather)} min ago`}</span>
-              </span>
-            </p>
-            <p className="flex items-start gap-3 rounded-panel bg-raised p-3">
-              <ShieldCheck aria-hidden className="mt-0.5 size-4 text-muted" />
-              <span>
-                AVSEC aggregate status: normal. Read-only reference from M4; AOCC makes no access decisions.
-                <span className="block text-xs text-muted">{feedStale(avsec) ? 'Stale: status unknown' : `Updated ${age(state, avsec)} min ago`}</span>
-              </span>
-            </p>
+          <div className="space-y-2">
+            <ConditionTile icon="weather" to="/airside/weather" condition={weatherNow(state)} feed={feed('weather')} stale="Feed is stale: call the weather office to confirm" />
+            <ConditionTile icon="airfield" to="/airside/safety" condition={airfieldStatus(state)} feed={feed('aodb')} stale="Feed is stale: ask the tower to confirm" />
+            <ConditionTile icon="security" to="/security" condition={securityStatus(state)} feed={feed('avsec')} stale="Feed is stale: call the security supervisor" />
           </div>
+          <p className="mt-3 text-xs text-muted">The control room reads these. Airside and security officers decide.</p>
         </Card>
         <Card>
           <CardHeader title="Passenger journeys" action={<Link to="/passengers" className={buttonStyles({ size: 'sm' })}>All</Link>} />
@@ -264,7 +254,7 @@ export function LiveOps() {
                       <Status status={j.status === 'planned' ? 'Scheduled' : j.status === 'registered' ? 'Not planned' : 'InProgress'} />
                     </span>
                     <span className="mt-1 block text-muted">
-                      {flight?.displayNo} · {j.guestIds.length} guests · ETA {flight ? wita(flight.estimatedAt) : '—'}
+                      {flight?.displayNo} · {j.guestIds.length} guests · ETA {flight ? wita(flight.estimatedAt) : 'not known'}
                     </span>
                   </Link>
                 </li>

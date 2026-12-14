@@ -1,10 +1,11 @@
-import { Link, NavLink } from 'react-router'
-import { ArrowRight, Check, ChevronsLeft, ChevronsRight, ChevronsUpDown, Moon, PlayCircle, Search, X } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router'
+import { ArrowRight, Check, ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Moon, PlayCircle, Search, X } from 'lucide-react'
 import { ROLES } from '@/domain/catalogue'
 import type { DemoState } from '@/domain/model'
 import { cn } from '@/lib/cn'
 import { useDemo } from '../hooks/demo'
 import { useFlow } from '../hooks/useFlow'
+import { usePreference } from '../hooks/usePreference'
 import { useTheme } from '../hooks/useTheme'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
@@ -12,7 +13,7 @@ import { menuItem, Popover } from '../ui/Popover'
 import { POP } from '../ui/pop'
 import { Switch } from '../ui/Switch'
 import { ThemeToggle } from '../ui/ThemeToggle'
-import { NAV, type NavItem } from './nav'
+import { locate, NAV, type NavItem, type NavSection } from './nav'
 
 interface SidebarProps {
   collapsed: boolean
@@ -23,8 +24,18 @@ interface SidebarProps {
 
 /** Red counts beside the links that have work waiting. */
 function counts(s: DemoState): Record<string, number> {
+  const fresh = (list: readonly { status: string }[], status = 'New') => list.filter((x) => x.status === status).length
   return {
-    '/operations/incidents': s.alerts.filter((a) => a.status === 'New').length,
+    '/devices': fresh(s.devices, 'offline'),
+    '/airside/slots': fresh(s.slots, 'Requested'),
+    '/airside/safety': fresh(s.findings),
+    '/passengers/requests': fresh(s.serviceRequests),
+    '/passengers/lounge/pos': fresh(s.tickets, 'Ready'),
+    '/security': fresh(s.cameraDetections),
+    '/security/perimeter': fresh(s.perimeterAlarms),
+    '/security/sms': fresh(s.hazards),
+    '/assets/requests': fresh(s.requests),
+    '/operations/incidents': fresh(s.alerts),
     '/ground': s.proposals.filter((p) => p.status === 'Pending' && p.kind !== 'trip-reschedule').length + s.tasks.filter((t) => t.status === 'Blocked' || t.status === 'Submitted').length,
     '/mobility': s.proposals.filter((p) => p.status === 'Pending' && p.kind === 'trip-reschedule').length,
     '/finance/invoices': s.invoices.filter((i) => i.status === 'PendingApproval').length,
@@ -63,6 +74,37 @@ function SideLink({ item, collapsed, count = 0, onNavigate }: { item: NavItem; c
         </>
       )}
     </NavLink>
+  )
+}
+
+/** A labelled group of links. People fold the modules they do not use; the module on screen always stays open. */
+function SideSection({ section, divider, collapsed, waiting, onNavigate }: { section: NavSection; divider: boolean; collapsed: boolean; waiting: Record<string, number>; onNavigate?: () => void }) {
+  const { pathname } = useLocation()
+  const [unfolded, setUnfolded] = usePreference(`bea-nav-${section.label}`, true)
+  const open = collapsed || unfolded || locate(pathname)?.section === section
+  const hidden = open ? 0 : section.items.reduce((n, item) => n + (waiting[item.to] ?? 0), 0)
+  return (
+    <div>
+      {collapsed ? (
+        divider && <hr className="mx-2 mb-3 border-line" />
+      ) : (
+        <button type="button" aria-expanded={open} onClick={() => setUnfolded(!unfolded)} className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-left text-[11px] font-semibold tracking-wider text-muted uppercase hover:text-fg">
+          <span className="flex-1">{section.label}</span>
+          {hidden > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-accent-strong px-1 text-[10px] text-white tabular">{hidden}</span>}
+          {section.code && <span className="font-mono text-[10px] tracking-normal">{section.code}</span>}
+          <ChevronDown aria-hidden className={cn('size-3.5 transition-transform', !open && '-rotate-90')} />
+        </button>
+      )}
+      {open && (
+        <ul className="space-y-0.5">
+          {section.items.map((item) => (
+            <li key={item.to}>
+              <SideLink item={item} collapsed={collapsed} count={waiting[item.to] ?? 0} onNavigate={onNavigate} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -132,7 +174,7 @@ function SearchButton({ collapsed, onSearch }: { collapsed: boolean; onSearch?: 
       className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-full border border-line-strong bg-raised px-4 text-left text-sm text-subtle transition-colors hover:text-fg"
     >
       <Search aria-hidden className="size-4" />
-      <span className="flex-1">Search or jump to…</span>
+      <span className="flex-1">Search</span>
       <kbd className="rounded-md border border-line-strong px-1.5 font-sans text-[11px] text-muted">⌘K</kbd>
     </button>
   )
@@ -150,7 +192,7 @@ function ThemeRow({ collapsed }: { collapsed: boolean }) {
   return (
     <div className="flex h-9 items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted">
       <Moon aria-hidden className="size-[18px]" />
-      <span className="flex-1">Control-room dark</span>
+      <span className="flex-1">Dark theme</span>
       <Switch label="Dark theme" checked={theme === 'dark'} onChange={(on) => setTheme(on ? 'dark' : 'light')} />
     </div>
   )
@@ -185,29 +227,13 @@ export function SidebarContent({ collapsed, onNavigate, onClose, onSearch }: Sid
 
       <nav aria-label="Main" className="no-scrollbar mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4">
         {NAV.map((section, i) => (
-          <div key={section.label}>
-            {collapsed ? (
-              i > 0 && <hr className="mx-2 mb-3 border-line" />
-            ) : (
-              <p className="flex items-center justify-between px-3 pb-1 text-[11px] font-semibold tracking-wider text-subtle uppercase">
-                {section.label}
-                {section.code && <span className="font-mono text-[10px] tracking-normal">{section.code}</span>}
-              </p>
-            )}
-            <ul className="space-y-0.5">
-              {section.items.map((item) => (
-                <li key={item.to}>
-                  <SideLink item={item} collapsed={collapsed} count={waiting[item.to] ?? 0} onNavigate={onNavigate} />
-                </li>
-              ))}
-            </ul>
-          </div>
+          <SideSection key={section.label} section={section} divider={i > 0} collapsed={collapsed} waiting={waiting} onNavigate={onNavigate} />
         ))}
         {!collapsed && (
           <div className={cn('rounded-2xl p-4', POP.blue)}>
             <PlayCircle aria-hidden className="size-5" />
             <p className="mt-3 text-sm font-semibold">Private jet arrival, end to end</p>
-            <p className="mt-0.5 text-xs opacity-70">Six modules, one button, from first warning to paid bill.</p>
+            <p className="mt-0.5 text-xs opacity-70">Eight modules, one button, from first warning to paid bill.</p>
             <Button
               variant="ink"
               size="sm"

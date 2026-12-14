@@ -102,6 +102,12 @@ const STAFF: readonly Staff[] = [
   staffMember('ST-020', 'Mechanical engineer', 'Engineer', ['engineer'], ['14:00', '22:00']),
   staffMember('ST-021', 'Evening supervisor', 'Supervisor', ['ground', 'supervisor'], ['14:00', '22:00']),
   staffMember('ST-022', 'Night duty manager', 'Duty manager', ['aocc'], ['18:00', '23:00']),
+  staffMember('ST-023', 'Airside controller', 'Airside controller', ['airside'], ['06:00', '14:00']),
+  staffMember('ST-024', 'Security supervisor', 'Security supervisor', ['avsec'], ['06:00', '14:00']),
+  staffMember('ST-025', 'Security officer A', 'Security officer', ['avsec'], ['06:00', '14:00']),
+  staffMember('ST-026', 'Security officer B', 'Security officer', ['avsec'], ['14:00', '22:00']),
+  staffMember('ST-027', 'Airside operations officer', 'Airside officer', ['airside'], ['06:00', '14:00']),
+  staffMember('ST-028', 'Fire and rescue lead', 'Fire and rescue', ['rescue'], ['06:00', '18:00']),
 ]
 
 const gse = (id: string, name: string, type: string, healthScore: number, x: number, y: number, utilisation: number, battery: number, more: Partial<Asset> = {}) =>

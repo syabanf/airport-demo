@@ -21,6 +21,8 @@ export const CATALOGUE: readonly CatalogueItem[] = [
   { code: 'SVC-VLT', name: 'Valet service', short: 'Valet', defaultQty: 1, cost: 100_000, ownerRole: 'concierge', verifierRole: 'concierge', guestFacing: true },
 ]
 export const ALL_CODES = CATALOGUE.map((c) => c.code)
+/** The most one order can hold. Lounge access follows the largest group a booking takes; a journey has one car and one valet bay. */
+export const MAX_QTY: Record<ServiceCode, number> = { 'SVC-GH': 1, 'SVC-LNG': 6, 'SVC-CAT': 6, 'SVC-TRP': 1, 'SVC-VLT': 1 }
 export const item = (code: ServiceCode) => CATALOGUE.find((c) => c.code === code) as CatalogueItem
 
 /** Business-level task timings relative to ETA (blueprint §8.3). Not safety procedures. */
@@ -62,6 +64,43 @@ export const PLAYBOOKS: Record<string, { name: string; actions: { label: string;
       { label: 'Confirm readiness restored', owner: 'duty' },
     ],
   },
+  'PB-WX': {
+    name: 'Bad weather',
+    actions: [
+      { label: 'Confirm the weather report and the runway surface', owner: 'airside' },
+      { label: 'Stop work on the apron and tie down loose equipment', owner: 'supervisor' },
+      { label: 'Keep guests inside and tell them the new plan', owner: 'concierge' },
+      { label: 'Agree new times with the flight operators', owner: 'duty' },
+    ],
+  },
+  'PB-RWY': {
+    name: 'Runway closure',
+    actions: [
+      { label: 'Close the runway and publish the notice', owner: 'airside' },
+      { label: 'Agree holding and diversions with air traffic control', owner: 'airside' },
+      { label: 'Keep crews and equipment off the strip', owner: 'supervisor' },
+      { label: 'Tell guests and drivers the expected reopening time', owner: 'concierge' },
+      { label: 'Inspect the runway and confirm it can reopen', owner: 'airside' },
+    ],
+  },
+  'PB-SEC': {
+    name: 'Security event',
+    actions: [
+      { label: 'Send an officer and confirm what happened', owner: 'avsec' },
+      { label: 'Hold access to the affected area', owner: 'avsec' },
+      { label: 'Keep guests and staff away from the area', owner: 'concierge' },
+      { label: 'Confirm the area is safe and lift the hold', owner: 'avsec' },
+    ],
+  },
+  'PB-DEV': {
+    name: 'Device failure',
+    actions: [
+      { label: 'Switch the team to the manual fallback', owner: 'duty' },
+      { label: 'Ping and restart the device', owner: 'engineer' },
+      { label: 'Repair it or open a work order', owner: 'engineer' },
+      { label: 'Confirm the device is online and stop the fallback', owner: 'duty' },
+    ],
+  },
 }
 
 export const ROLES: Record<RoleId, { name: string; person: string; home: string; mobile?: boolean }> = {
@@ -74,6 +113,8 @@ export const ROLES: Record<RoleId, { name: string; person: string; home: string;
   dispatcher: { name: 'Mobility dispatcher', person: 'Mobility lead', home: '/mobility' },
   financeMaker: { name: 'Finance maker', person: 'ST-008 Finance officer', home: '/finance/billing' },
   financeChecker: { name: 'Finance checker', person: 'ST-009 Finance approver', home: '/finance/invoices' },
+  airside: { name: 'Airside controller', person: 'ST-023 Airside controller', home: '/airside' },
+  avsec: { name: 'Security supervisor', person: 'ST-024 Security supervisor', home: '/security' },
   guest: { name: 'VIP guest', person: 'Guest A', home: '/guest', mobile: true },
 }
 export const ROLE_IDS = Object.keys(ROLES) as RoleId[]
@@ -87,9 +128,7 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   /** Supervisors approve task plans and backups; dispatchers approve trip changes. The command checks the kind. */
   approveProposal: ['supervisor', 'dispatcher'],
   rejectProposal: ['supervisor', 'dispatcher'],
-  reassignTask: ['supervisor'],
   assignBackup: ['supervisor'],
-  loungeStep: ['concierge'],
   verifyTask: ['supervisor', 'concierge'],
   returnTask: ['supervisor', 'concierge'],
   startTask: ['staff', 'concierge'],
@@ -99,7 +138,7 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   confirmTrip: ['dispatcher'],
   advanceTrip: ['dispatcher'],
   verifyTrip: ['dispatcher'],
-  reserveParking: ['dispatcher', 'concierge'],
+  reserveParking: ['dispatcher', 'concierge', 'guest'],
   parkingCheckIn: ['dispatcher', 'concierge'],
   parkingRelease: ['dispatcher', 'concierge'],
   acknowledgeAlert: ['duty'],
@@ -108,7 +147,7 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   verifyAction: ['duty'],
   closeIncident: ['duty'],
   approveHold: ['engineer'],
-  rejectRecommendation: ['engineer', 'duty', 'financeChecker', 'supervisor'],
+  rejectRecommendation: ['engineer', 'duty', 'financeChecker', 'financeMaker', 'supervisor'],
   workOrderStep: ['engineer'],
   releaseAsset: ['engineer'],
   generateDraft: ['financeMaker'],
@@ -121,11 +160,11 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   approveTariff: ['financeChecker'],
   calculateConcession: ['financeMaker'],
   verifyConcession: ['financeChecker'],
-  acceptRecommendation: ['engineer', 'financeChecker', 'supervisor', 'dispatcher', 'duty'],
+  acceptRecommendation: ['engineer', 'financeMaker', 'financeChecker', 'supervisor', 'dispatcher', 'duty'],
   setConsent: ['guest'],
   submitFeedback: ['guest', 'concierge'],
   followUpFeedback: ['concierge'],
-  readNotification: ['executive', 'duty', 'concierge', 'supervisor', 'staff', 'engineer', 'dispatcher', 'financeMaker', 'financeChecker', 'guest'],
+  readNotification: ['executive', 'duty', 'concierge', 'supervisor', 'staff', 'engineer', 'dispatcher', 'financeMaker', 'financeChecker', 'airside', 'avsec', 'guest'],
   // Every record type has one owner role; the command checks it.
   saveRecord: ROLE_IDS,
   deleteRecord: ROLE_IDS,
@@ -136,5 +175,3 @@ export const PERMISSIONS: Record<string, readonly Actor[]> = {
   setFeed: ['system'],
   setLoungeOccupancy: ['system'],
 }
-
-export const can = (actor: Actor, command: string) => (PERMISSIONS[command] ?? []).includes(actor)

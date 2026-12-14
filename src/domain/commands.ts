@@ -1,4 +1,7 @@
-import { ALL_CODES, can, item, PERMISSIONS, PLAYBOOKS, ROLES, TASK_TEMPLATES } from './catalogue'
+import { applyPayment, draftFromRecommendation, draftInvoice, draftTariff, priceNote } from './commerce'
+import { checkInCar, releaseStay, reserveBay, tripBlocker } from './landside'
+import { ALL_CODES, item, PERMISSIONS, ROLES } from './catalogue'
+import { newIncident } from './control'
 import type {
   Actor,
   Asset,
@@ -8,7 +11,6 @@ import type {
   FeedId,
   FeedStatus,
   Incident,
-  Invoice,
   LineStatus,
   Proposal,
   RoleId,
@@ -18,21 +20,28 @@ import type {
   TripStatus,
   WorkOrderStatus,
 } from './model'
+import { applyEnergyPlan, ENERGY_REC } from './bms'
+import { afterWorkOrder, guardWorkOrder } from './cmms'
 import { nextRecordId, RECORD_TYPES, validate, type Form, type RecordTypeId } from './records'
-import { conditionWarning, loungeAvailable, sentimentOf, staffBlocker } from './rules'
-import { freshChecklist, GPU_TRIGGER } from './seed'
+import { packageOf, seatedIn } from './lounge'
+import { moduleHandlers, modulePermissions, type ModuleCommand } from './modules'
+import { conditionWarning, sentimentOf, staffBlocker } from './rules'
+import { GPU_TRIGGER } from './seed'
 import { addMin, at, diffMin, isBefore, overlaps, wita } from './time'
+import { checkQty, deliver } from './orders'
+import { DomainError, fail, Tx, type DomainErrorInfo } from './tx'
+import { closeEquipmentProblem, planItem, settleTask, verifierFor } from './workforce'
 import { idr } from '@/lib/format'
 
 /** Every write to the demo is one of these. Each carries a unique request id so a replay changes nothing. */
 export type Command = { requestId: string } & (
-  | { type: 'quoteOrder'; journeyId: string; codes: ServiceCode[] }
+  | ModuleCommand
+  | { type: 'quoteOrder'; journeyId: string; codes: ServiceCode[]; qty?: Partial<Record<ServiceCode, number>> }
   | { type: 'confirmOrder'; orderId: string; quoteVersion: number; loungeId?: string }
   | { type: 'cancelLine'; lineId: string; reason: string }
   | { type: 'generatePlan' }
   | { type: 'approveProposal'; proposalId: string }
   | { type: 'rejectProposal'; proposalId: string; reason: string }
-  | { type: 'reassignTask'; taskId: string; staffId: string }
   | { type: 'assignBackup'; taskId: string; assetId: string }
   | { type: 'startTask'; taskId: string }
   | { type: 'toggleChecklist'; taskId: string; index: number }
@@ -43,10 +52,9 @@ export type Command = { requestId: string } & (
   | { type: 'confirmTrip'; tripId: string }
   | { type: 'advanceTrip'; tripId: string }
   | { type: 'verifyTrip'; tripId: string }
-  | { type: 'reserveParking'; plate: string }
+  | { type: 'reserveParking'; plate: string; slotId?: string }
   | { type: 'parkingCheckIn'; reservationId: string; anprPlate: string; manual?: boolean }
   | { type: 'parkingRelease'; reservationId: string }
-  | { type: 'loungeStep'; reservationId: string }
   | { type: 'acknowledgeAlert'; alertId: string }
   | { type: 'createIncident'; alertId: string; playbookId: string }
   | { type: 'approveCoordination'; incidentId: string }
@@ -80,60 +88,11 @@ export type Command = { requestId: string } & (
   | { type: 'deleteRecord'; record: RecordTypeId; id: string }
 )
 
-export interface DomainErrorInfo {
-  code: 'forbidden' | 'not-found' | 'invalid' | 'conflict' | 'capacity'
-  message: string
-  /** For a role refusal: the role that may run it, so the UI can offer to switch. */
-  needs?: RoleId
-}
-export type Result = { ok: true; state: DemoState; events: DomainEvent[]; message?: string } | { ok: false; state: DemoState; error: DomainErrorInfo }
-
-class DomainError extends Error {
-  readonly code: DomainErrorInfo['code']
-  readonly needs?: RoleId
-  constructor(code: DomainErrorInfo['code'], message: string, needs?: RoleId) {
-    super(message)
-    this.code = code
-    this.needs = needs
-  }
-}
-const fail = (code: DomainErrorInfo['code'], message: string, needs?: RoleId): never => {
-  throw new DomainError(code, message, needs)
-}
+export type Result = { ok: true; state: DemoState; events: DomainEvent[]; message?: string; refused?: boolean } | { ok: false; state: DemoState; error: DomainErrorInfo }
 
 /** The guest persona (Guest A) only ever sees and changes JRN-001. */
 const GUEST_JOURNEY = 'JRN-001'
 const GUEST_ID = 'PAX-001'
-
-/** Mutable context for one command. Failures throw and the caller keeps the original state. */
-class Tx {
-  events: DomainEvent[] = []
-  message?: string
-  readonly s: DemoState
-  readonly actor: Actor
-  constructor(s: DemoState, actor: Actor) {
-    this.s = s
-    this.actor = actor
-  }
-
-  id(prefix: string, pad = 3) {
-    const n = (this.s.counters[prefix] ?? 0) + 1
-    this.s.counters[prefix] = n
-    return `${prefix}-${String(n).padStart(pad, '0')}`
-  }
-
-  emit(type: string, entityId: string, summary: string, notify?: { roles: RoleId[]; title: string; to: string }, correlationId?: string) {
-    const event: DomainEvent = { id: this.id('EVT', 4), type, actor: this.actor, entityId, correlationId, occurredAt: this.s.clock, summary, simulation: true }
-    this.s.events.push(event)
-    this.events.push(event)
-    if (notify) this.s.notifications.push({ id: this.id('NTF'), eventId: event.id, roles: notify.roles, title: notify.title, to: notify.to, at: this.s.clock, read: false })
-    return event
-  }
-
-  get<T extends { id: string }>(list: T[], id: string, what: string): T {
-    return list.find((x) => x.id === id) ?? fail('not-found', `${what} ${id} does not exist`)
-  }
-}
 
 const RANK: Record<LineStatus, number> = { Requested: 0, Quoted: 1, Confirmed: 2, Scheduled: 3, InProgress: 4, Completed: 5, Verified: 6, Billed: 7, Rejected: 9, Cancelled: 9, Failed: 9, Disputed: 9 }
 
@@ -176,12 +135,10 @@ function createCharge(tx: Tx, line: ServiceLine) {
   tx.s.charges.push(charge)
 }
 
-function lineOfTask(tx: Tx, task: Task) {
-  return tx.get(tx.s.lines, task.lineId, 'Service line')
-}
-
-function verifierOf(tx: Tx, task: Task): RoleId {
-  return item(lineOfTask(tx, task).serviceCode).verifierRole
+/** Keeps the order line in step with its task. A task added by hand has no line. */
+export function syncTaskLine(tx: Tx, task: Task) {
+  const line = tx.s.lines.find((l) => l.id === task.lineId)
+  if (line) syncLine(tx, line)
 }
 
 /** Marks incident actions done when the record they wait on has reached its state, and moves the incident on. */
@@ -212,39 +169,20 @@ function syncIncidents(tx: Tx) {
 }
 
 function openIncident(tx: Tx, alertId: string, playbookId: string, title: string): Incident {
-  const playbook = PLAYBOOKS[playbookId] ?? fail('not-found', `Playbook ${playbookId} does not exist`)
   const alert = tx.get(tx.s.alerts, alertId, 'Alert')
-  const prefix = playbookId === 'PB-ETA' ? 'INC-ETA' : 'INC-ASSET'
   const pendingTask = tx.s.proposals.find((p) => p.kind === 'task-reschedule' && p.status === 'Pending')
   const pendingTrip = tx.s.proposals.find((p) => p.kind === 'trip-reschedule' && p.status === 'Pending')
   const heldAsset = alert.impactRefs.find((r) => r.startsWith('AST-'))
   const blockedTask = alert.impactRefs.find((r) => r.startsWith('TSK-'))
-  const links: (string | undefined)[] = playbookId === 'PB-ETA' ? [pendingTask?.id, pendingTrip?.id, pendingTrip?.id && GUEST_JOURNEY] : [heldAsset, blockedTask, undefined]
-  const inc: Incident = {
-    id: tx.id(prefix),
-    title,
-    severity: alert.severity === 'critical' ? 'critical' : 'warning',
-    status: 'ActionAssigned',
-    ownerRole: 'duty',
-    playbookId,
-    openedAt: tx.s.clock,
-    alertIds: [alert.id],
-    impactRefs: alert.impactRefs,
-    actions: playbook.actions.map((a, i) => ({ id: `ACT-${i + 1}`, label: a.label, owner: a.owner, linkedId: links[i], done: false, verified: false })),
-    chronology: [{ at: tx.s.clock, actor: tx.actor, text: `Incident opened with playbook "${playbook.name}"` }],
-  }
-  tx.s.incidents.push(inc)
-  alert.status = 'Assigned'
-  alert.incidentId = inc.id
-  tx.emit('IncidentCreated', inc.id, `${inc.id} opened: ${title}`, { roles: ['duty', 'executive'], title: `${inc.id} opened`, to: `/operations/incidents?id=${inc.id}` })
-  return inc
+  const links: Record<string, (string | undefined)[]> = { 'PB-ETA': [pendingTask?.id, pendingTrip?.id, pendingTrip?.id && GUEST_JOURNEY], 'PB-ASSET': [heldAsset, blockedTask] }
+  return newIncident(tx, { playbookId, title, severity: alert.severity === 'critical' ? 'critical' : 'warning', impactRefs: alert.impactRefs, links: links[playbookId], alert })
 }
 
 const TRIP_FLOW: Partial<Record<TripStatus, TripStatus>> = { Scheduled: 'Dispatched', Dispatched: 'Arrived', Arrived: 'InProgress', InProgress: 'Completed' }
 const WO_FLOW: Partial<Record<WorkOrderStatus, WorkOrderStatus>> = { Draft: 'Approved', Approved: 'Assigned', Assigned: 'InProgress', InProgress: 'PendingVerification', PendingVerification: 'Closed' }
 
 /** Rolls the asset state forward for the twin and the GSE board once an assignment ends. */
-function freeAssetIfIdle(tx: Tx, asset: Asset) {
+export function freeAssetIfIdle(tx: Tx, asset: Asset) {
   if (asset.availability !== 'Assigned') return
   const busy = tx.s.assignments.some((a) => a.assetId === asset.id && a.state === 'Approved' && tx.s.tasks.find((t) => t.id === a.taskId)?.status !== 'Verified')
   if (!busy) asset.availability = 'Available'
@@ -273,7 +211,9 @@ function execute(tx: Tx, c: Command) {
       s.lines = s.lines.filter((l) => l.orderId !== orderId)
       for (const code of ALL_CODES.filter((x) => c.codes.includes(x))) {
         const cat = item(code)
-        s.lines.push({ id: tx.id('LINE'), orderId, serviceCode: code, qty: cat.defaultQty, unitPrice: tariff.prices[code], tariffVersionId: tariff.id, status: 'Quoted', ownerRole: cat.ownerRole })
+        const qty = c.qty?.[code] ?? cat.defaultQty
+        checkQty(code, qty)
+        s.lines.push({ id: tx.id('LINE'), orderId, serviceCode: code, qty, unitPrice: tariff.prices[code], tariffVersionId: tariff.id, status: 'Quoted', ownerRole: cat.ownerRole })
       }
       const total = s.lines.filter((l) => l.orderId === orderId).reduce((sum, l) => sum + l.qty * l.unitPrice, 0)
       tx.emit('ServiceOrderQuoted', orderId, `Quotation v${order.quoteVersion}: ${c.codes.length} lines, total ${idr(total)}`, undefined, journey.id)
@@ -292,50 +232,9 @@ function execute(tx: Tx, c: Command) {
       if (isBefore(order.quoteValidUntil, s.clock)) fail('conflict', 'The quotation expired. Create a new quotation.')
       const journey = tx.get(s.journeys, order.journeyId, 'Journey')
       const flight = tx.get(s.flights, journey.flightId, 'Flight')
-      const eta = flight.estimatedAt
-      const lounge = lines.find((l) => l.serviceCode === 'SVC-LNG')
-      const valet = lines.find((l) => l.serviceCode === 'SVC-VLT')
-      const transfer = lines.find((l) => l.serviceCode === 'SVC-TRP')
-      const loungeId = c.loungeId ?? 'LNG-A'
-      if (lounge) {
-        const free = loungeAvailable(s, loungeId)
-        if (free < lounge.qty) {
-          const alt = s.lounges.find((l) => l.id !== loungeId && loungeAvailable(s, l.id) >= lounge.qty)
-          fail('capacity', `${tx.get(s.lounges, loungeId, 'Lounge').name} has ${free} seat${free === 1 ? '' : 's'} left for ${lounge.qty} guests.${alt ? ` ${alt.name} has room.` : ' No lounge has room in this window.'}`)
-        }
-      }
-      const slot = valet ? (s.parking.find((p) => p.status === 'available') ?? fail('capacity', 'Parking is full. Offer a later slot or the waitlist.')) : undefined
-      for (const l of lines) l.status = 'Confirmed'
+      deliver(tx, order, lines, c.loungeId)
       order.confirmedAt = s.clock
       journey.status = 'planned'
-      if (lounge) s.reservations.push({ id: tx.id('RES'), lineId: lounge.id, loungeId, quantity: lounge.qty, startAt: eta, endAt: addMin(eta, 30), status: 'Reserved' })
-      if (valet && slot) {
-        const id = tx.id('PRK')
-        s.parkingReservations.push({ id, lineId: valet.id, slotId: slot.id, plate: 'DEMO-001', status: 'Reserved' })
-        slot.status = 'reserved'
-        slot.reservationId = id
-      }
-      let tripId: string | undefined
-      if (transfer) {
-        tripId = tx.id('TRP')
-        s.trips.push({ id: tripId, lineId: transfer.id, journeyId: journey.id, label: `${journey.id} hotel transfer`, vehicleId: 'VH-001', driverId: 'ST-004', pickupAt: addMin(eta, 20), dropoffAt: addMin(eta, 50), status: 'Confirmed', destination: 'Partner hotel, Medewi (demo)', version: 1 })
-      }
-      for (const tpl of TASK_TEMPLATES) {
-        const line = lines.find((l) => l.serviceCode === tpl.code)
-        if (!line) continue
-        s.tasks.push({
-          id: tpl.id,
-          lineId: line.id,
-          name: tpl.name,
-          startAt: addMin(eta, tpl.startOffset),
-          endAt: addMin(eta, tpl.endOffset),
-          status: 'Unassigned',
-          requiredSkill: tpl.skill,
-          assetType: tpl.assetType,
-          checklist: freshChecklist(),
-          mirrorsTripId: tpl.code === 'SVC-TRP' ? tripId : undefined,
-        })
-      }
       journey.notifications.push({ at: s.clock, text: `Your ${lines.length} services are confirmed for ${flight.displayNo}.` })
       tx.emit('ServiceOrderConfirmed', order.id, `${order.id} confirmed: ${lines.length} lines, tasks and reservations created once`, { roles: ['supervisor', 'dispatcher', 'duty'], title: `${order.id} confirmed for ${flight.displayNo}`, to: '/ground' }, journey.id)
       tx.message = `${order.id} confirmed. ${lines.length} lines, tasks, reservation and trip created.`
@@ -347,7 +246,7 @@ function execute(tx: Tx, c: Command) {
       if (RANK[line.status] >= RANK.InProgress) fail('conflict', 'Work has started on this line. Cancellation needs the exception workflow.')
       line.status = 'Cancelled'
       for (const t of s.tasks.filter((x) => x.lineId === line.id)) t.status = 'Cancelled'
-      for (const r of s.reservations.filter((x) => x.lineId === line.id)) r.status = 'Released'
+      for (const r of s.reservations.filter((x) => x.lineId === line.id)) r.status = 'Cancelled'
       for (const p of s.parkingReservations.filter((x) => x.lineId === line.id && x.status === 'Reserved')) {
         p.status = 'Released'
         const slot = s.parking.find((x) => x.id === p.slotId)
@@ -365,13 +264,8 @@ function execute(tx: Tx, c: Command) {
       }
       const open = s.tasks.filter((t) => t.status === 'Unassigned' && !t.mirrorsTripId)
       if (open.length === 0) fail('invalid', 'No unassigned tasks. Confirm a service order first.')
-      const items: Proposal['items'] = open.map((task) => {
-        const tpl = TASK_TEMPLATES.find((x) => x.id === task.id)
-        const staff = s.staff.find((x) => x.id === tpl?.staffId)
-        const conflict = staff ? (staffBlocker(s, staff, task) ?? undefined) : 'No template owner'
-        const asset = task.assetType ? s.assets.find((a) => a.type === task.assetType && a.availability === 'Available' && a.health !== 'Critical') : undefined
-        return { targetId: task.id, staffId: staff?.id, assetId: asset?.id, conflict: conflict ?? (task.assetType && !asset ? 'No eligible equipment available' : undefined) }
-      })
+      const items: Proposal['items'] = []
+      for (const task of open) items.push(planItem(s, task, items))
       const id = tx.id('PRP')
       s.proposals.push({ id, kind: 'assignment', status: 'Pending', createdAt: s.clock, items, reason: 'Deterministic constraint check: skill, certification, shift, overlap, equipment availability' })
       tx.emit('AssignmentPlanProposed', id, `Assignment plan for ${items.length} tasks proposed`, { roles: ['supervisor'], title: `${id} assignment plan ready for review`, to: '/ground' })
@@ -390,6 +284,7 @@ function execute(tx: Tx, c: Command) {
       if (c.type === 'rejectProposal') {
         if (!c.reason.trim()) fail('invalid', 'Give a reason for the rejection')
         p.status = 'Rejected'
+        for (const trip of s.trips) if (p.kind === 'trip-reschedule' && p.items.some((i) => i.targetId === trip.id)) trip.proposedPickupAt = undefined
         tx.emit('ProposalRejected', p.id, `${p.id} rejected: ${c.reason}`)
         return
       }
@@ -402,7 +297,7 @@ function execute(tx: Tx, c: Command) {
           task.status = 'Scheduled'
           const asset = i.assetId ? s.assets.find((a) => a.id === i.assetId) : undefined
           if (asset) asset.availability = 'Assigned'
-          syncLine(tx, lineOfTask(tx, task))
+          syncTaskLine(tx, task)
         }
         tx.emit('ResourceAssignmentApproved', p.id, `${p.items.length} assignments approved`, { roles: ['staff', 'duty', 'concierge'], title: 'New tasks assigned to you', to: '/staff' })
       } else if (p.kind === 'task-reschedule') {
@@ -413,7 +308,7 @@ function execute(tx: Tx, c: Command) {
         }
         for (const r of s.reservations.filter((x) => x.status === 'Reserved' && p.items.some((i) => s.tasks.find((t) => t.id === i.targetId)?.lineId === x.lineId))) {
           const task = s.tasks.find((t) => t.lineId === r.lineId)
-          if (task) Object.assign(r, { startAt: task.startAt, endAt: task.endAt })
+          if (task) Object.assign(r, { startAt: task.startAt, endAt: addMin(task.startAt, packageOf(r.packageId).minutes) })
         }
         tx.emit('TaskPlanRescheduled', p.id, `${p.items.length} tasks moved to follow the new ETA`, { roles: ['staff', 'duty'], title: 'Your task times changed', to: '/staff' }, GUEST_JOURNEY)
       } else if (p.kind === 'trip-reschedule') {
@@ -434,25 +329,6 @@ function execute(tx: Tx, c: Command) {
       tx.message = `${p.id} approved`
       return
     }
-    case 'reassignTask': {
-      const task = tx.get(s.tasks, c.taskId, 'Task')
-      const staff = tx.get(s.staff, c.staffId, 'Staff')
-      if (task.status === 'InProgress' || task.status === 'Submitted' || task.status === 'Verified') fail('conflict', `${task.id} has started. It cannot move to another person.`)
-      const blocker = staffBlocker(s, staff, task)
-      if (blocker) fail('conflict', blocker)
-      const pending = s.proposals.find((p) => p.status === 'Pending' && p.kind === 'assignment' && p.items.some((i) => i.targetId === task.id))
-      const pendingItem = pending?.items.find((i) => i.targetId === task.id)
-      if (pendingItem) {
-        pendingItem.staffId = staff.id
-        pendingItem.conflict = pendingItem.assetId || !task.assetType ? undefined : pendingItem.conflict
-      } else {
-        const live = s.assignments.find((a) => a.taskId === task.id && (a.state === 'Approved' || a.state === 'AtRisk'))
-        if (!live) fail('invalid', `${task.id} has no assignment yet. Generate a plan first.`)
-        if (live) live.staffId = staff.id
-      }
-      tx.emit('TaskReassigned', task.id, `${task.id} assigned to ${staff.name} after conflict check`)
-      return
-    }
     case 'assignBackup': {
       const task = tx.get(s.tasks, c.taskId, 'Task')
       const asset = tx.get(s.assets, c.assetId, 'Asset')
@@ -463,10 +339,8 @@ function execute(tx: Tx, c: Command) {
       s.assignments.push({ id, taskId: task.id, staffId: old?.staffId, assetId: asset.id, approvedBy: tx.actor, state: 'Approved', effectiveFrom: s.clock })
       if (old) Object.assign(old, { state: 'Replaced', replacedBy: id })
       asset.availability = 'Assigned'
-      if (task.status === 'Blocked') {
-        task.status = 'Scheduled'
-        task.blockedReason = undefined
-      }
+      closeEquipmentProblem(tx, task, asset.id)
+      settleTask(tx, task)
       tx.emit('ResourceAssignmentApproved', task.id, `${asset.id} assigned to ${task.id} as backup; previous assignment kept in history`, { roles: ['duty', 'staff'], title: `${task.id} now uses ${asset.id}`, to: '/ground/gse' })
       tx.message = `${asset.id} assigned to ${task.id}`
       return
@@ -480,7 +354,7 @@ function execute(tx: Tx, c: Command) {
       if (isBefore(s.clock, task.startAt)) fail('conflict', `${task.id} starts at ${wita(task.startAt)} WITA. Move the demo clock forward in Demo Studio.`)
       task.status = 'InProgress'
       task.actualStart = s.clock
-      syncLine(tx, lineOfTask(tx, task))
+      syncTaskLine(tx, task)
       tx.emit('TaskStarted', task.id, `${task.id} started at ${wita(s.clock)} WITA`)
       return
     }
@@ -517,14 +391,18 @@ function execute(tx: Tx, c: Command) {
         const task = s.tasks.find((t) => t.id === q.taskId)
         if (task && task.status === 'InProgress') submit(tx, task)
       }
-      tx.message = queue.length ? `${queue.length} queued completion synced once` : 'Nothing waiting to sync'
+      const evidence = s.taskEvidence.filter((e) => e.onDevice)
+      for (const e of evidence) delete e.onDevice
+      const sent = queue.length + evidence.length
+      tx.message = sent ? `${sent} saved ${sent > 1 ? 'entries' : 'entry'} synced once` : 'Nothing waiting to sync'
       return
     }
     case 'verifyTask':
     case 'returnTask': {
       const task = tx.get(s.tasks, c.taskId, 'Task')
       if (task.mirrorsTripId) fail('invalid', 'Verify the trip in Mobility. This task follows it.')
-      if (tx.actor !== verifierOf(tx, task)) fail('forbidden', `Only the ${ROLES[verifierOf(tx, task)].name.toLowerCase()} verifies ${task.id}`, verifierOf(tx, task))
+      const verifier = verifierFor(s, task)
+      if (tx.actor !== verifier) fail('forbidden', `Only the ${ROLES[verifier].name.toLowerCase()} verifies ${task.id}`, verifier)
       if (task.status !== 'Submitted') fail('conflict', `${task.id} is ${task.status}. Only submitted work can be ${c.type === 'verifyTask' ? 'verified' : 'returned'}.`)
       if (c.type === 'returnTask') {
         if (!c.reason.trim()) fail('invalid', 'Say what is missing')
@@ -532,7 +410,7 @@ function execute(tx: Tx, c: Command) {
         task.returnReason = c.reason
         const last = task.checklist[task.checklist.length - 1]
         if (last) last.done = false
-        syncLine(tx, lineOfTask(tx, task))
+        syncTaskLine(tx, task)
         tx.emit('TaskReturned', task.id, `${task.id} returned: ${c.reason}`, { roles: ['staff'], title: `${task.id} returned for correction`, to: `/staff/tasks/${task.id}` })
         return
       }
@@ -542,7 +420,7 @@ function execute(tx: Tx, c: Command) {
         if (asset) freeAssetIfIdle(tx, asset)
       }
       tx.emit('TaskVerified', task.id, `${task.id} verified`)
-      syncLine(tx, lineOfTask(tx, task))
+      syncTaskLine(tx, task)
       return
     }
     case 'confirmTrip': {
@@ -553,12 +431,14 @@ function execute(tx: Tx, c: Command) {
       }
       const clash = s.trips.find((t) => t.id !== trip.id && t.vehicleId === trip.vehicleId && t.status !== 'Cancelled' && t.status !== 'Verified' && t.status !== 'Completed' && overlaps(t.pickupAt, t.dropoffAt, trip.pickupAt, trip.dropoffAt))
       if (clash) fail('conflict', `${trip.vehicleId} is on ${clash.id} in the same window`)
+      const blocker = tripBlocker(s, trip)
+      if (blocker) fail('conflict', blocker)
       trip.status = 'Scheduled'
       const task = s.tasks.find((t) => t.mirrorsTripId === trip.id)
       if (task) {
         s.assignments.push({ id: tx.id('ASG'), taskId: task.id, staffId: trip.driverId, approvedBy: tx.actor, state: 'Approved', effectiveFrom: s.clock })
         task.status = 'Scheduled'
-        syncLine(tx, lineOfTask(tx, task))
+        syncTaskLine(tx, task)
       }
       tx.emit('TransportScheduled', trip.id, `${trip.id} scheduled with ${trip.vehicleId}, pickup ${wita(trip.pickupAt)} WITA`, { roles: ['duty', 'concierge'], title: `${trip.id} scheduled`, to: '/mobility' }, trip.journeyId)
       return
@@ -578,11 +458,11 @@ function execute(tx: Tx, c: Command) {
           Object.assign(task, { status: 'Submitted', actualEnd: s.clock })
           task.checklist.forEach((i) => (i.done = true))
         }
-        syncLine(tx, lineOfTask(tx, task))
+        syncTaskLine(tx, task)
       }
       const vehicle = s.vehicles.find((v) => v.id === trip.vehicleId)
       if (vehicle) vehicle.status = next === 'Completed' ? 'available' : 'in-service'
-      tx.emit(`Trip${next}`, trip.id, `${trip.id} ${next.toLowerCase()} at ${wita(s.clock)} WITA`, undefined, trip.journeyId)
+      tx.emit(`Trip${next}`, trip.id, `${trip.id} ${next === 'InProgress' ? 'under way' : next.toLowerCase()} at ${wita(s.clock)} WITA`, undefined, trip.journeyId)
       return
     }
     case 'verifyTrip': {
@@ -596,54 +476,22 @@ function execute(tx: Tx, c: Command) {
       const task = s.tasks.find((t) => t.mirrorsTripId === trip.id)
       if (task) {
         task.status = 'Verified'
-        syncLine(tx, lineOfTask(tx, task))
+        syncTaskLine(tx, task)
       }
       const journey = trip.journeyId ? s.journeys.find((j) => j.id === trip.journeyId) : undefined
       journey?.notifications.push({ at: s.clock, text: 'Your transfer is complete. Thank you for travelling with us.' })
       return
     }
     case 'reserveParking': {
-      if (!c.plate.trim()) fail('invalid', 'Enter a plate')
-      const slot = s.parking.find((p) => p.status === 'available') ?? fail('capacity', 'Parking is full. Offer a later slot or the waitlist.')
-      const id = tx.id('PRK')
-      s.parkingReservations.push({ id, slotId: slot.id, plate: c.plate.toUpperCase(), status: 'Reserved' })
-      Object.assign(slot, { status: 'reserved', reservationId: id })
-      tx.emit('ParkingReserved', id, `${slot.id} reserved for ${c.plate}`)
+      reserveBay(tx, c)
       return
     }
     case 'parkingCheckIn': {
-      const r = tx.get(s.parkingReservations, c.reservationId, 'Parking reservation')
-      if (r.status !== 'Reserved') fail('conflict', `${r.id} is ${r.status}`)
-      const match = c.anprPlate.toUpperCase() === r.plate
-      if (!match && !c.manual) fail('conflict', `ANPR read ${c.anprPlate}, reservation is ${r.plate}. Verify the plate by hand to continue.`)
-      const slot = tx.get(s.parking, r.slotId, 'Slot')
-      Object.assign(slot, { status: 'occupied', plate: r.plate })
-      r.status = 'Occupied'
-      r.anpr = match ? 'matched' : 'manual'
-      tx.emit('ParkingCheckedIn', r.id, `${r.plate} checked in to ${slot.id} (${r.anpr === 'matched' ? 'ANPR match, simulated' : 'manual verification'})`)
+      checkInCar(tx, c)
       return
     }
     case 'parkingRelease': {
-      const r = tx.get(s.parkingReservations, c.reservationId, 'Parking reservation')
-      if (r.status === 'Released') return
-      const slot = tx.get(s.parking, r.slotId, 'Slot')
-      Object.assign(slot, { status: 'available', reservationId: undefined, plate: undefined })
-      r.status = 'Released'
-      tx.emit('ParkingReleased', r.id, `${slot.id} released`)
-      return
-    }
-    case 'loungeStep': {
-      const r = tx.get(s.reservations, c.reservationId, 'Reservation')
-      const lounge = tx.get(s.lounges, r.loungeId, 'Lounge')
-      if (r.status === 'Reserved') {
-        if (lounge.occupied + r.quantity > lounge.capacity) fail('capacity', `${lounge.name} is full`)
-        r.status = 'CheckedIn'
-        lounge.occupied += r.quantity
-      } else if (r.status === 'CheckedIn') {
-        r.status = 'Completed'
-        lounge.occupied -= r.quantity
-      } else fail('conflict', `${r.id} is ${r.status}`)
-      tx.emit(`Lounge${r.status}`, r.id, `${r.id} ${r.status === 'CheckedIn' ? 'checked in' : 'completed'} in ${lounge.name}`)
+      releaseStay(tx, c.reservationId)
       return
     }
     case 'acknowledgeAlert': {
@@ -721,7 +569,7 @@ function execute(tx: Tx, c: Command) {
         task.status = 'Blocked'
         task.blockedReason = `${asset.id} on maintenance hold`
         blocked.push(task.id)
-        syncLine(tx, lineOfTask(tx, task))
+        syncTaskLine(tx, task)
       }
       const ev = tx.emit('AssetUnavailable', asset.id, `${asset.id} on maintenance hold. ${wo} opened.${blocked.length ? ` Blocked: ${blocked.join(', ')}` : ''}`, { roles: ['supervisor', 'duty'], title: `${asset.id} unavailable${blocked.length ? `: ${blocked.join(', ')} blocked` : ''}`, to: '/ground/gse' })
       const alertId = tx.id('ALR')
@@ -733,6 +581,7 @@ function execute(tx: Tx, c: Command) {
     case 'workOrderStep': {
       const wo = tx.get(s.workOrders, c.workOrderId, 'Work order')
       const next = WO_FLOW[wo.status] ?? fail('conflict', `${wo.id} is closed`)
+      guardWorkOrder(wo, next)
       if (next === 'PendingVerification') {
         if (!c.inspectionResult) fail('invalid', 'Record the inspection result')
         wo.inspectionResult = c.inspectionResult
@@ -748,6 +597,7 @@ function execute(tx: Tx, c: Command) {
       if (asset && next === 'Closed' && asset.availability === 'UnderMaintenance') asset.availability = 'MaintenanceHold'
       wo.history.push({ at: s.clock, text: `${next}${c.inspectionResult ? ` (inspection ${c.inspectionResult})` : ''}` })
       tx.emit('WorkOrderUpdated', wo.id, `${wo.id} ${next}`)
+      afterWorkOrder(tx, wo, next)
       return
     }
     case 'releaseAsset': {
@@ -765,10 +615,15 @@ function execute(tx: Tx, c: Command) {
       if (rec.state !== 'Pending') return
       if (rec.targetId.startsWith('AST-GPU') && c.type === 'acceptRecommendation') fail('invalid', 'Use "Approve maintenance hold" on the asset page. It records the reason.')
       if (c.type === 'rejectRecommendation' && !c.reason.trim()) fail('invalid', 'Give a reason')
+      if (rec.domain === 'M8' && c.type === 'acceptRecommendation') {
+        if (tx.actor !== 'financeMaker') fail('forbidden', 'The finance maker turns a price proposal into a draft tariff. The checker approves the draft.', 'financeMaker')
+        draftFromRecommendation(tx, rec.targetId as ServiceCode)
+      }
       rec.state = c.type === 'acceptRecommendation' ? 'Accepted' : 'Rejected'
       rec.reviewer = tx.actor
       if (c.type === 'rejectRecommendation') rec.reason = c.reason
-      tx.emit(`Recommendation${rec.state}`, rec.id, `${rec.title}: ${rec.state.toLowerCase()} (proposal record only, no equipment or price changed)`)
+      if (rec.id === ENERGY_REC && rec.state === 'Accepted') applyEnergyPlan(tx, rec.title)
+      else tx.emit(`Recommendation${rec.state}`, rec.id, `${rec.title}: ${rec.state.toLowerCase()} (proposal record only, no equipment or price changed)`)
       return
     }
     case 'generateDraft': {
@@ -789,11 +644,7 @@ function execute(tx: Tx, c: Command) {
       }
       const taken = candidates.find((x) => x.status !== 'Eligible')
       if (taken) fail('conflict', `${taken.id} is already on ${taken.invoiceId}`)
-      const inv: Invoice = { id: tx.id('INV'), accountId: c.accountId, status: 'Draft', chargeIds: candidates.map((x) => x.id), subtotal: candidates.reduce((sum, x) => sum + x.amount, 0), makerRole: 'financeMaker', createdAt: s.clock, erpStatus: 'NotReady', erpAttempts: 0, history: [{ at: s.clock, actor: tx.actor, text: 'Draft generated from verified charges' }] }
-      for (const x of candidates) Object.assign(x, { status: 'Reserved', invoiceId: inv.id })
-      s.invoices.push(inv)
-      tx.emit('InvoiceDrafted', inv.id, `${inv.id} drafted: ${candidates.length} lines, ${idr(inv.subtotal)}`)
-      tx.message = `${inv.id} drafted`
+      draftInvoice(tx, c.accountId, candidates, 'Draft generated from verified charges')
       return
     }
     case 'requestApproval': {
@@ -833,29 +684,7 @@ function execute(tx: Tx, c: Command) {
       return
     }
     case 'recordPayment': {
-      const inv = tx.get(s.invoices, c.invoiceId, 'Invoice')
-      if (!c.reference.trim()) fail('invalid', 'Enter the payment reference')
-      if (s.payments.some((p) => p.reference === c.reference)) {
-        tx.emit('DuplicatePaymentIgnored', inv.id, `Reference ${c.reference} was already recorded. Paid amount unchanged.`)
-        tx.message = `Reference ${c.reference} already recorded. Nothing changed.`
-        return
-      }
-      if (inv.status !== 'Issued' && inv.status !== 'PartiallyPaid') fail('conflict', `${inv.id} is ${inv.status}. Only issued invoices take payments.`)
-      if (c.amount <= 0) fail('invalid', 'Amount must be above zero')
-      const paid = s.payments.filter((p) => p.invoiceId === inv.id && p.status !== 'Exception').reduce((sum, p) => sum + p.amount, 0)
-      const outstanding = inv.subtotal - paid
-      const id = tx.id('PAY')
-      if (c.amount > outstanding) {
-        s.payments.push({ id, invoiceId: inv.id, reference: c.reference, amount: c.amount, recordedAt: s.clock, status: 'Exception' })
-        tx.emit('PaymentException', inv.id, `${id} exceeds the outstanding amount. Sent to reconciliation.`, { roles: ['financeMaker', 'financeChecker'], title: `${id} needs reconciliation`, to: '/finance/invoices' })
-        tx.message = `${id} is more than the outstanding amount. It went to the reconciliation queue.`
-        return
-      }
-      const full = c.amount === outstanding
-      s.payments.push({ id, invoiceId: inv.id, reference: c.reference, amount: c.amount, recordedAt: s.clock, status: full ? 'Matched' : 'Partial' })
-      inv.status = full ? 'Paid' : 'PartiallyPaid'
-      inv.history.push({ at: s.clock, actor: tx.actor, text: `${id} ${idr(c.amount)} recorded (${full ? 'paid in full' : 'partial'}, simulated)` })
-      tx.emit('PaymentReconciled', inv.id, `${id} matched to ${inv.id}: ${inv.status}`, { roles: ['financeMaker', 'executive'], title: `${inv.id} ${inv.status === 'Paid' ? 'paid' : 'partially paid'}`, to: `/finance/invoices?id=${inv.id}` })
+      applyPayment(tx, c)
       return
     }
     case 'postErp': {
@@ -881,10 +710,7 @@ function execute(tx: Tx, c: Command) {
     case 'proposeTariff': {
       if (c.price <= 0 || !Number.isInteger(c.price)) fail('invalid', 'Price must be a whole rupiah amount above zero')
       const active = s.tariffs.find((t) => t.status === 'Active') ?? fail('invalid', 'No active tariff')
-      if (s.tariffs.some((t) => t.status === 'Draft')) fail('conflict', 'A draft tariff is already waiting for approval')
-      const id = `TRF-V${s.tariffs.length + 1}`
-      s.tariffs.push({ id, validFrom: s.clock, status: 'Draft', prices: { ...active.prices, [c.code]: c.price }, note: `${item(c.code).short} ${idr(active.prices[c.code])} → ${idr(c.price)}` })
-      tx.emit('TariffProposed', id, `${id} proposed`, { roles: ['financeChecker'], title: `${id} waiting for approval`, to: '/finance/tariffs' })
+      draftTariff(tx, { prices: { [c.code]: c.price } }, priceNote(c.code, active.prices[c.code], c.price))
       return
     }
     case 'approveTariff': {
@@ -922,7 +748,7 @@ function execute(tx: Tx, c: Command) {
       if (c.rating < 1 || c.rating > 5) fail('invalid', 'Rating is 1 to 5')
       const sentiment = sentimentOf(c.rating, c.text)
       const id = tx.id('FB')
-      s.feedback.push({ id, guestId: c.guestId, rating: c.rating, text: c.text, sentiment, at: s.clock, followUp: sentiment === 'negative' ? 'open' : undefined })
+      s.feedback.push({ id, guestId: c.guestId, rating: c.rating, text: c.text, sentiment, at: s.clock, source: tx.actor === 'guest' ? 'app' : 'survey', followUp: sentiment === 'negative' ? 'open' : undefined })
       tx.emit('FeedbackSubmitted', id, `Feedback ${c.rating}/5 (${sentiment}, simulated analysis)`, sentiment === 'negative' ? { roles: ['concierge'], title: `${id}: service recovery needed`, to: '/passengers/experience' } : undefined)
       return
     }
@@ -954,7 +780,7 @@ function execute(tx: Tx, c: Command) {
       const ev = tx.emit('FlightScheduleUpdated', flight.id, `${flight.displayNo} ETA ${wita(flight.previousEstimate)} → ${wita(c.newEta)} (source v${c.sourceVersion})`, { roles: ['duty', 'supervisor', 'dispatcher', 'concierge'], title: `${flight.displayNo} ETA ${delta > 0 ? '+' : ''}${delta} min`, to: '/operations' }, GUEST_JOURNEY)
       const journey = s.journeys.find((j) => j.flightId === flight.id)
       const lineIds = journey ? s.lines.filter((l) => s.orders.find((o) => o.id === l.orderId)?.journeyId === journey.id).map((l) => l.id) : []
-      const tasks = s.tasks.filter((t) => lineIds.includes(t.lineId) && !t.mirrorsTripId && (t.status === 'Unassigned' || t.status === 'Scheduled' || t.status === 'Blocked'))
+      const tasks = s.tasks.filter((t) => (t.flightId === flight.id || lineIds.includes(t.lineId)) && !t.mirrorsTripId && (t.status === 'Unassigned' || t.status === 'Scheduled' || t.status === 'Blocked'))
       const impact: string[] = []
       if (tasks.length) {
         const id = tx.id('PRP')
@@ -1033,7 +859,9 @@ function execute(tx: Tx, c: Command) {
     case 'setLoungeOccupancy': {
       const lounge = tx.get(s.lounges, c.loungeId, 'Lounge')
       if (c.occupied < 0 || c.occupied > lounge.capacity) fail('invalid', `Occupancy must be 0 to ${lounge.capacity}`)
-      lounge.occupied = c.occupied
+      const seated = seatedIn(s, lounge.id)
+      if (c.occupied < seated) fail('invalid', `${seated} guests are seated in ${lounge.name}. Check them out to go lower.`)
+      lounge.blocked = c.occupied - seated
       tx.emit('SandboxChanged', lounge.id, `${lounge.name} occupancy set to ${c.occupied} (sandbox)`)
       return
     }
@@ -1066,7 +894,15 @@ function execute(tx: Tx, c: Command) {
       tx.emit('RecordDeleted', gone.id, `${gone.id} deleted from ${def.many}`)
       return
     }
+    default:
+      runModule(tx, c)
   }
+}
+
+/** Hands the command to the module that owns it. The map is typed per command, so only the lookup needs the cast. */
+function runModule(tx: Tx, c: ModuleCommand) {
+  const handler = moduleHandlers[c.type] as (tx: Tx, c: ModuleCommand) => void
+  handler(tx, c)
 }
 
 /** The record type, once the actor is known to be its owner. */
@@ -1081,18 +917,21 @@ function submit(tx: Tx, task: Task) {
   task.actualEnd = tx.s.clock
   task.notes = undefined
   task.returnReason = undefined
-  syncLine(tx, lineOfTask(tx, task))
-  tx.emit('TaskSubmitted', task.id, `${task.id} submitted at ${wita(tx.s.clock)} WITA`, { roles: [verifierOf(tx, task)], title: `${task.id} waiting for verification`, to: '/ground' })
+  syncTaskLine(tx, task)
+  tx.emit('TaskSubmitted', task.id, `${task.id} submitted at ${wita(tx.s.clock)} WITA`, { roles: [verifierFor(tx.s, task)], title: `${task.id} waiting for verification`, to: '/ground' })
 }
 
 /**
  * Runs one command against a copy of the state. Success returns the new state and its events;
  * a failed guard returns the original state untouched, so nothing half-applies.
  */
+const RULES: Record<string, readonly Actor[]> = { ...PERMISSIONS, ...modulePermissions }
+
 export function run(state: DemoState, actor: Actor, command: Command): Result {
   if (state.processedRequests.includes(command.requestId)) return { ok: true, state, events: [], message: 'Already processed. Nothing changed.' }
-  if (!can(actor, command.type)) {
-    const needs = (PERMISSIONS[command.type] ?? []).find((r): r is RoleId => r !== 'system')
+  const allowed = RULES[command.type] ?? []
+  if (!allowed.includes(actor)) {
+    const needs = allowed.find((r): r is RoleId => r !== 'system')
     const as = actor === 'system' ? 'Demo Studio' : ROLES[actor].name
     return { ok: false, state, error: { code: 'forbidden', message: needs ? `This needs the ${ROLES[needs].name} role. You are acting as ${as}.` : `${as} cannot do this in the demo.`, needs } }
   }
@@ -1106,5 +945,5 @@ export function run(state: DemoState, actor: Actor, command: Command): Result {
   }
   syncIncidents(tx)
   draft.processedRequests = [...draft.processedRequests.slice(-299), command.requestId]
-  return { ok: true, state: draft, events: tx.events, message: tx.message }
+  return { ok: true, state: draft, events: tx.events, message: tx.message, refused: tx.refused }
 }

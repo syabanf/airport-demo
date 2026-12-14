@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react'
 import type { Charge, DemoState, Invoice, ServiceLine } from '@/domain/model'
+import { td } from '../../business/parts'
 
-export const ISSUED: readonly Invoice['status'][] = ['Issued', 'PartiallyPaid', 'Paid']
-export const accountName = (s: DemoState, id: string) => s.accounts.find((a) => a.id === id)?.name ?? id
+const ISSUED: readonly Invoice['status'][] = ['Issued', 'PartiallyPaid', 'Paid']
 
 export type Coverage = { kind: 'not-verified' | 'unbilled' | 'draft' | 'issued'; invoiceId?: string; charge?: Charge }
 
@@ -15,4 +16,19 @@ export function coverageOf(s: DemoState, line: ServiceLine): Coverage {
   return { kind: ISSUED.includes(inv.status) ? 'issued' : 'draft', invoiceId: inv.id, charge }
 }
 
-export const paidOn = (s: DemoState, invoiceId: string) => s.payments.filter((p) => p.invoiceId === invoiceId && p.status !== 'Exception').reduce((t, p) => t + p.amount, 0)
+/** Right-aligned number cell. */
+export function Num({ children, strong }: { children: ReactNode; strong?: boolean }) {
+  return <td className={`${td} text-right tabular ${strong ? 'font-semibold' : ''}`}>{children}</td>
+}
+
+export function FieldLabel({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block min-w-0 text-xs font-medium text-muted">
+      {label}
+      <div className="mt-1">{children}</div>
+    </label>
+  )
+}
+
+/** Whole rupiah from a number input. */
+export const rupiah = (value: string) => Math.max(0, Math.round(Number(value) || 0))

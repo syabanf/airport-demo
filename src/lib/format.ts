@@ -11,7 +11,12 @@ export function idrShort(value: number) {
   if (abs >= 1e3) return `Rp${plain.format(value / 1e3)}K`
   return `Rp${whole.format(value)}`
 }
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 })
+/** Axis text: 600000000 → "600M". Small numbers stay as they are. */
+export const tickText = (value: number) => compact.format(value)
 export const count = (value: number) => plain.format(value)
+/** "1 guest", "3 guests". */
+export const guests = (n: number) => `${n} guest${n === 1 ? '' : 's'}`
 
 /** 0.083 -> "8.3%". Pass `signed` for "+8.3%" / "-2.1%". */
 export function percent(ratio: number, { signed = false, digits = 1 } = {}): string {
@@ -21,4 +26,4 @@ export function percent(ratio: number, { signed = false, digits = 1 } = {}): str
 }
 
 /** A ratio with an empty denominator shows "No data", never 100%. */
-export const ratioText = (num: number, den: number, digits = 0) => (den === 0 ? '— / No data' : percent(num / den, { digits }))
+export const ratioText = (num: number, den: number, digits = 0) => (den === 0 ? 'No data' : percent(num / den, { digits }))

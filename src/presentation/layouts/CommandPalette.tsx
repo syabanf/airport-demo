@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowRight, FileText, Search, UserCog, Zap } from 'lucide-react'
+import { REQUEST_TYPES } from '@/domain/care'
 import { ROLE_IDS, ROLES } from '@/domain/catalogue'
 import type { RoleId } from '@/domain/model'
+import { RECORD_TYPE_IDS, RECORD_TYPES } from '@/domain/records'
 import { workFor } from '@/domain/work'
 import { cn } from '@/lib/cn'
 import { useDemo, useStore } from '../hooks/demo'
-import { hrefFor } from '../links'
+import { hrefFor, statusLabel } from '../links'
 import { NAV } from './nav'
 
 interface Entry {
@@ -39,17 +41,25 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       store.setRole(r)
       navigate(ROLES[r].home)
     }
-    const records = [
-      ...state.flights.map((f) => ({ id: f.id, label: `${f.displayNo} · ${f.id}`, hint: f.category })),
+    // Every record type that people edit, then the records a workflow creates.
+    const tables = RECORD_TYPE_IDS.flatMap((type) => {
+      const { one, list, columns, status } = RECORD_TYPES[type]
+      return list(state).map((r) => ({ id: r.id, label: `${r.id} ${columns[0]?.of(r, state) ?? ''}`, hint: `${one} · ${statusLabel(status(r, state))}` }))
+    })
+    const created = [
       ...state.journeys.map((j) => ({ id: j.id, label: j.id, hint: 'Passenger journey' })),
       ...state.orders.map((o) => ({ id: o.id, label: o.id, hint: 'Service order' })),
-      ...state.tasks.map((t) => ({ id: t.id, label: `${t.id} ${t.name}`, hint: `Task · ${t.status}` })),
-      ...state.assets.map((a) => ({ id: a.id, label: `${a.id} ${a.name}`, hint: `Asset · ${a.availability}` })),
-      ...state.trips.map((t) => ({ id: t.id, label: `${t.id} ${t.label}`, hint: `Trip · ${t.status}` })),
-      ...state.workOrders.map((w) => ({ id: w.id, label: `${w.id} ${w.title}`, hint: `Work order · ${w.status}` })),
-      ...state.incidents.map((i) => ({ id: i.id, label: `${i.id} ${i.title}`, hint: `Incident · ${i.status}` })),
-      ...state.invoices.map((i) => ({ id: i.id, label: i.id, hint: `Invoice · ${i.status}` })),
+      ...state.tasks.map((t) => ({ id: t.id, label: `${t.id} ${t.name}`, hint: `Task · ${statusLabel(t.status)}` })),
+      ...state.alerts.map((a) => ({ id: a.id, label: `${a.id} ${a.title}`, hint: `Alert · ${statusLabel(a.status)}` })),
+      ...state.incidents.map((i) => ({ id: i.id, label: `${i.id} ${i.title}`, hint: `Incident · ${statusLabel(i.status)}` })),
+      ...state.invoices.map((i) => ({ id: i.id, label: i.id, hint: `Invoice · ${statusLabel(i.status)}` })),
+      ...state.receipts.map((r) => ({ id: r.id, label: `${r.id} ${r.title}`, hint: 'Receipt' })),
+      ...state.tickets.map((t) => ({ id: t.id, label: `${t.id} seat ${t.seat}`, hint: `Lounge order · ${statusLabel(t.status)}` })),
+      ...state.serviceRequests.map((r) => ({ id: r.id, label: `${r.id} ${REQUEST_TYPES[r.kind].name}`, hint: `Guest request · ${statusLabel(r.status)}` })),
+      ...state.devices.map((d) => ({ id: d.id, label: `${d.id} ${d.name}`, hint: `Device · ${statusLabel(d.status)}` })),
+      ...state.requests.map((r) => ({ id: r.id, label: `${r.id} ${r.title}`, hint: `Maintenance request · ${statusLabel(r.status)}` })),
     ]
+    const records = [...new Map([...tables, ...created].map((r) => [r.id, r])).values()]
     return [
       ...workFor(state, role).map((w): Entry => ({ key: `w-${w.id}`, group: 'Your work', label: w.title, hint: w.detail, run: go(w.to) })),
       ...NAV.flatMap((s) => s.items.map((i): Entry => ({ key: `p-${i.to}`, group: 'Pages', label: i.label, hint: `${s.label}${s.code ? ` · ${s.code}` : ''}${i.fr ? ` · ${i.fr}` : ''}`, run: go(i.to) }))),

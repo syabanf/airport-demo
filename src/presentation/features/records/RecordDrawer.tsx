@@ -12,10 +12,13 @@ import { Input, Select } from '../../ui/Field'
 const PAGE: Partial<Record<RecordTypeId, (id: string) => string>> = {
   flights: (id) => `/operations?flight=${id}`,
   assets: (id) => `/assets/${id}`,
-  workOrders: (id) => `/assets/work-orders?id=${id}`,
+  workOrders: (id) => `/assets/work-orders/${id}`,
+  spareParts: (id) => `/assets/parts?q=${id}`,
+  pmPlans: (id) => `/assets/pm?id=${id}`,
   trips: (id) => `/mobility?trip=${id}`,
   parking: () => '/mobility/parking',
   tenants: () => '/finance/tenants',
+  loungeBookings: (id) => `/passengers/lounge/bookings?id=${id}`,
 }
 const INPUT = { text: 'text', number: 'number', money: 'number', time: 'time', date: 'date' } as const
 

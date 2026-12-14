@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { tickText } from '@/lib/format'
 import { niceScale } from './geometry'
 
 export interface ColumnDatum {
@@ -65,7 +66,7 @@ export function ColumnChart({
           <div aria-hidden className={cn('relative w-10 shrink-0 text-right text-xs tabular', onCard ? 'text-subtle' : 'opacity-60')}>
             {ticks.map((t) => (
               <span key={t} className="absolute right-0 translate-y-1/2" style={{ bottom: pct(t) }}>
-                {t.toLocaleString('en-US')}
+                {tickText(t)}
               </span>
             ))}
           </div>

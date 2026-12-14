@@ -237,15 +237,15 @@ export function RecommendationCard({ rec, accept }: { rec: Recommendation; accep
   )
 }
 
-/** A table that scrolls inside its card on narrow screens, never the page. */
-export function TableWrap({ children, label }: { children: ReactNode; label: string }) {
+/** A table that scrolls inside its card on narrow screens, never the page. `compact` is for a table in a half-width card. */
+export function TableWrap({ children, label, compact }: { children: ReactNode; label: string; compact?: boolean }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className="-mx-5 overflow-x-auto px-5 outline-none">
-      <table className="w-full min-w-[640px] text-left text-sm">{children}</table>
+    <div role="region" aria-label={label} tabIndex={0} className="relative -mx-5 overflow-x-auto px-5 outline-none">
+      <table className={cn('w-full text-left text-sm', compact ? 'min-w-[440px]' : 'min-w-[640px]')}>{children}</table>
     </div>
   )
 }
-export const th = 'border-b border-line pb-2 text-xs font-medium text-muted'
+export const th = 'border-b border-line pr-3 pb-2 text-xs whitespace-nowrap font-medium text-muted'
 export const td = 'border-b border-line py-2.5 pr-3 align-middle'
 
 export function LinkButton({ to, children, variant = 'soft', size = 'sm' }: { to: string; children: ReactNode; variant?: 'soft' | 'solid' | 'accent' | 'ghost' | 'card'; size?: 'sm' | 'md' }) {

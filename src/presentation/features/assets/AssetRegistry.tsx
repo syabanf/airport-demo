@@ -64,7 +64,7 @@ export function AssetRegistry() {
                             <li key={a.id}>
                               <Link to={`/assets/${a.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-panel bg-raised px-3 py-2.5 text-sm hover:bg-control">
                                 <span className="w-28 font-mono text-xs font-medium">{a.id}</span>
-                                <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                                <span className="min-w-0 flex-[1_1_10rem]">{a.name}</span>
                                 <Tag tone={a.criticality === 'High' ? 'warning' : 'neutral'}>{a.criticality}</Tag>
                                 <span className="text-xs text-muted tabular">{wita(a.lastTelemetryAt)} WITA</span>
                                 <Status status={a.availability} />

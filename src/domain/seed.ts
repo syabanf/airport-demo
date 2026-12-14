@@ -1,10 +1,11 @@
-import { CHECKLIST } from './catalogue'
 import type { DemoState, ParkingSlot, Telemetry } from './model'
+import { seedModules } from './modules'
+import { withBookings } from './seedLounge'
 import { newAsset, staffMember, withDay } from './seedRecords'
 import { at } from './time'
 
-export const SCHEMA = 2
-export const SEED_VERSION = 'bea-demo-v2'
+export const SCHEMA = 4
+export const SEED_VERSION = 'bea-demo-v3'
 
 /** GPU-001 demo trend (blueprint §4.3). The 09:15 trigger point arrives only through Demo Studio. */
 const GPU_SERIES: ReadonlyArray<[string, number, number]> = [
@@ -30,7 +31,8 @@ function parking(): ParkingSlot[] {
 /** The baseline world at 09:00 WITA, 15 July 2027. Every name, id, price and reading is fictional. */
 export function seed(): DemoState {
   const telemetry: Telemetry[] = GPU_SERIES.map(([t, temperature, vibration]) => ({ assetId: 'AST-GPU-001', at: at(t), temperature, vibration }))
-  return withDay({
+  return withBookings(withDay({
+    ...seedModules(),
     schema: SCHEMA,
     seedVersion: SEED_VERSION,
     clock: at('09:00'),
@@ -100,7 +102,7 @@ export function seed(): DemoState {
       { id: 'VH-001', name: 'Executive Van', kind: 'Executive Van', seats: 6, status: 'available', partnerId: 'VEN-002' },
       { id: 'VH-002', name: 'Executive Sedan', kind: 'Executive Sedan', seats: 3, status: 'available', partnerId: 'VEN-002' },
       { id: 'VH-003', name: 'Shuttle', kind: 'Shuttle', seats: 12, status: 'assigned', partnerId: 'VEN-002' },
-      { id: 'VH-H01', name: 'Helicopter transfer partner (concept)', kind: 'Helicopter (partner)', seats: 4, status: 'available' },
+      { id: 'VH-H01', name: 'Helicopter transfer', kind: 'Helicopter (partner)', seats: 4, status: 'available' },
     ],
     trips: [
       { id: 'TRP-900', label: 'Hotel shuttle run', vehicleId: 'VH-003', driverId: 'ST-004', pickupAt: at('09:30'), dropoffAt: at('10:00'), status: 'Scheduled', destination: 'Partner hotel, Negara', version: 1 },
@@ -111,8 +113,8 @@ export function seed(): DemoState {
       { id: 'PRK-902', slotId: 'P2-20', plate: 'DEMO-220', status: 'Reserved' },
     ],
     lounges: [
-      { id: 'LNG-A', name: 'Lounge A', locationId: 'LOC-LOUNGE-A', capacity: 12, occupied: 4 },
-      { id: 'LNG-B', name: 'Lounge B', locationId: 'LOC-LOUNGE-B', capacity: 8, occupied: 3 },
+      { id: 'LNG-A', name: 'Lounge A', locationId: 'LOC-LOUNGE-A', capacity: 12, blocked: 0 },
+      { id: 'LNG-B', name: 'Lounge B', locationId: 'LOC-LOUNGE-B', capacity: 8, blocked: 0 },
     ],
     reservations: [],
     alerts: [
@@ -147,8 +149,5 @@ export function seed(): DemoState {
     offlineQueue: [],
     // The seed already holds FB-001 and FB-002.
     counters: { FB: 2 },
-  })
+  }))
 }
-
-/** Empty checklist for a new task. */
-export const freshChecklist = () => CHECKLIST.map((label) => ({ label, done: false }))

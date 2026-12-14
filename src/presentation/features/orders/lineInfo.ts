@@ -1,5 +1,7 @@
 import { item } from '@/domain/catalogue'
-import type { DemoState, ServiceLine } from '@/domain/model'
+import type { DemoState, ServiceLine, ServiceOrder } from '@/domain/model'
+import { liveLine, orderTotal } from '@/domain/orders'
+import { orderStatus } from '@/domain/rules'
 import { wita } from '@/domain/time'
 
 /** What a line is waiting on, what unlocks it, and whether it can be billed now. */
@@ -60,3 +62,14 @@ export function lineInfo(s: DemoState, line: ServiceLine) {
 }
 
 export const lineAmount = (line: ServiceLine) => line.qty * line.unitPrice
+
+/** Header numbers for one order, all derived from its lines. */
+export function orderSummary(s: DemoState, order: ServiceOrder) {
+  const lines = s.lines.filter((l) => l.orderId === order.id)
+  const live = lines.filter(liveLine)
+  const total = orderTotal(lines)
+  const verified = orderTotal(live.filter((l) => l.status === 'Verified' || l.status === 'Billed'))
+  const charge = s.charges.find((c) => c.invoiceId && lines.some((l) => l.id === c.sourceId))
+  const invoice = s.invoices.find((i) => i.id === charge?.invoiceId)
+  return { lines, live, total, confirmed: order.confirmedAt ? total : 0, verified, invoice, billing: invoice?.status ?? (verified > 0 ? 'Unbilled' : 'Not billable yet'), status: orderStatus(lines) }
+}

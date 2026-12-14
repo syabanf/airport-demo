@@ -1,10 +1,12 @@
 import { useEffect, type RefObject } from 'react'
 import { prefersReducedMotion } from '../ui/animate'
 
-/** The element marked `data-look`, or the card whose title is `look`. */
+/** The element marked `data-look`, the card of a table labelled `look`, or the card whose title is `look`. */
 function findCard(root: HTMLElement, look: string) {
   const marked = root.querySelector<HTMLElement>(`[data-look="${look}"]`)
   if (marked) return marked
+  const table = root.querySelector<HTMLElement>(`[aria-label="${look}"]:has(table)`)
+  if (table) return table.closest<HTMLElement>('.bg-card') ?? table
   const titles = [...root.querySelectorAll<HTMLElement>('h2, h3, p, span')]
   const text = (el: HTMLElement) => el.textContent?.trim() ?? ''
   const title = titles.find((el) => text(el) === look) ?? titles.find((el) => text(el).startsWith(look))

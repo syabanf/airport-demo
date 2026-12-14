@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Clock, FastForward, Plane, RotateCcw, ShieldCheck, Thermometer, TrendingUp, Wifi } from 'lucide-react'
 import { billingCompleteness, contribution, revenue } from '@/domain/kpi'
+import { occupiedIn } from '@/domain/lounge'
 import type { FeedId, FeedStatus } from '@/domain/model'
 import { CHAPTERS, POINTS } from '@/domain/scenario'
 import { addMin, at, wita } from '@/domain/time'
@@ -15,6 +16,7 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { Select } from '../../ui/Field'
 import { Tabs } from '../../ui/Tabs'
 import { useToast } from '../../ui/useToast'
+import { Triggers } from './Triggers'
 
 const FEED_OPTIONS: ReadonlyArray<{ value: FeedStatus; label: string }> = [
   { value: 'simulated', label: 'Simulated' },
@@ -39,6 +41,7 @@ function ScenarioControl() {
   const [confirmReset, setConfirmReset] = useState(false)
   const flight = state.flights.find((f) => f.id === 'FLT-001')
   const loungeA = state.lounges.find((l) => l.id === 'LNG-A')
+  const inLoungeA = loungeA && occupiedIn(state, loungeA)
   const next = nextWindow(state.tasks, state.clock)
 
   return (
@@ -67,7 +70,7 @@ function ScenarioControl() {
             <Plane aria-hidden className="size-4" /> AODB mock: DEMO-101
           </p>
           <p className="mt-1 text-xs text-muted">
-            ETA {flight ? wita(flight.estimatedAt) : '—'} WITA, source version {flight?.sourceVersion}. A replayed version is ignored.
+            ETA {flight ? wita(flight.estimatedAt) : '–'} WITA, source version {flight?.sourceVersion}. A replayed version is ignored.
           </p>
           <Button
             size="sm"
@@ -94,7 +97,7 @@ function ScenarioControl() {
           <p className="mt-1 text-xs text-muted">Set occupancy to show the overbooking guard. Capacity {loungeA?.capacity}.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {[4, 10, 11].map((n) => (
-              <Button key={n} size="sm" variant={loungeA?.occupied === n ? 'solid' : 'soft'} aria-pressed={loungeA?.occupied === n} onClick={() => actAs('system', { type: 'setLoungeOccupancy', loungeId: 'LNG-A', occupied: n }, `Lounge A occupancy ${n}`)}>
+              <Button key={n} size="sm" variant={inLoungeA === n ? 'solid' : 'soft'} aria-pressed={inLoungeA === n} onClick={() => actAs('system', { type: 'setLoungeOccupancy', loungeId: 'LNG-A', occupied: n }, `Lounge A occupancy ${n}`)}>
                 {n} occupied
               </Button>
             ))}
@@ -110,7 +113,7 @@ function ScenarioControl() {
           {state.feeds.map((f) => (
             <li key={f.id} className="flex items-center gap-2 rounded-panel bg-raised px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{f.name}</span>
+                <span className="block text-sm leading-snug">{f.name}</span>
                 <span className="text-xs text-muted">Updated {wita(f.updatedAt)} WITA</span>
               </span>
               <Select
@@ -158,7 +161,7 @@ function Closing() {
     ['Verified services', String(state.lines.filter((l) => l.status === 'Verified' || l.status === 'Billed').length)],
     ['Incidents closed', String(state.incidents.filter((i) => i.status === 'Closed').length)],
     ['Protected asset assignments', String(state.assignments.filter((a) => a.state === 'Replaced').length)],
-    ['Invoice', `${state.invoices[0]?.id ?? '—'} · ${idr(money.paid)} paid`],
+    ['Invoice', `${state.invoices[0]?.id ?? '–'} · ${idr(money.paid)} paid`],
     ['Billing coverage', `${cover.num} of ${cover.den} lines`],
     ['Contribution', `${idr(c.contribution)}${c.margin !== null ? ` (${percent(c.margin)})` : ''}`],
   ] as const
@@ -206,7 +209,7 @@ function PointList() {
             {chapter.points.map((p) => {
               const index = POINTS.indexOf(p)
               return (
-                <li key={p.fr}>
+                <li key={index}>
                   <button
                     type="button"
                     aria-current={flow?.at === index ? 'step' : undefined}
@@ -282,6 +285,7 @@ export function DemoStudio() {
           )}
         </Card>
       </div>
+      <Triggers />
       <Card className="mt-4">
         <CardHeader title="Event timeline" action={<Link to="/activity" className="text-sm font-medium text-accent-text hover:underline">Full audit log →</Link>} />
         <EventList events={[...state.events].reverse().slice(0, 12)} empty="No events yet. Start the guided flow or act on any screen." />

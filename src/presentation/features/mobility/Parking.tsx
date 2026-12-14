@@ -1,187 +1,111 @@
 import { useState } from 'react'
-import { ScanLine } from 'lucide-react'
-import type { ParkingReservation } from '@/domain/model'
+import { EV, parkingForecast, parkingTariff, timeFee, waitingAtExit } from '@/domain/parking'
 import { parkingCounts } from '@/domain/rules'
-import { cn } from '@/lib/cn'
+import { addMin, at, wita } from '@/domain/time'
 import { idr } from '@/lib/format'
-import { Kpi, KpiRow, LinkButton, PageIntro, RecLink, SimTag, Status } from '../../business/parts'
-import { useAct, useDemo } from '../../hooks/demo'
-import { Button } from '../../ui/Button'
+import { DeviceStrip } from '../../business/DeviceStrip'
+import { Kpi, KpiRow, LinkButton, PageIntro, SimTag } from '../../business/parts'
+import { PaymentDialog } from '../../business/Payment'
+import { seriesColor } from '../../charts/colors'
+import { LineChart } from '../../charts/LineChart'
+import { useDemo } from '../../hooks/demo'
+import { useParam } from '../../hooks/useParam'
 import { Card, CardHeader } from '../../ui/Card'
-import { Input } from '../../ui/Field'
-import { EmptyState } from '../../ui/States'
+import { BayDialog, BayMap } from './BayMap'
+import { GatePanel } from './GatePanel'
+import { Reservations, Valet, Waitlist } from './ParkingDesk'
+import { GATE_METHODS } from './parts'
 
-const SLOT_STYLE = {
-  available: 'border-line-strong bg-card text-muted',
-  reserved: 'border-info bg-info-soft text-info-text',
-  occupied: 'border-transparent bg-invert text-on-invert',
-} as const
-
-/** Mock ANPR read: the plate arrives prefilled; a mismatch offers manual verification instead of failing silently. */
-function ReservationRow({ r }: { r: ParkingReservation }) {
-  const { act } = useAct()
-  const [plate, setPlate] = useState(r.plate)
-  const [mismatch, setMismatch] = useState(false)
-  function checkIn(manual = false) {
-    const ok = act({ type: 'parkingCheckIn', reservationId: r.id, anprPlate: plate, manual }, `${r.plate} checked in`)
-    setMismatch(!ok && !manual && plate.toUpperCase() !== r.plate)
-  }
+function Forecast() {
+  const { state } = useDemo()
+  const points = parkingForecast(state)
+  const capacity = state.parking.length
+  const peak = points.reduce((a, b) => (b.cars > a.cars ? b : a))
   return (
-    <li className="rounded-panel bg-raised p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <RecLink id={r.id} />
-        <span>
-          Slot <span className="font-medium">{r.slotId}</span> · plate <span className="font-mono">{r.plate}</span>
-        </span>
-        {r.lineId && <RecLink id={r.lineId}>valet {r.lineId}</RecLink>}
-        <Status status={r.status} className="ml-auto" />
-      </div>
-      {r.status === 'Reserved' && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} aria-label={`ANPR read for ${r.id}`} icon={<ScanLine className="size-4" />} className="h-9 w-44" />
-          <Button size="sm" variant="solid" onClick={() => checkIn()}>
-            Check in (ANPR)
-          </Button>
-          {mismatch && (
-            <Button size="sm" variant="soft" onClick={() => checkIn(true)}>
-              Plate verified by hand
-            </Button>
-          )}
-        </div>
-      )}
-      {mismatch && <p className="mt-1.5 text-xs text-warning">ANPR read {plate}, reservation says {r.plate}. Check the plate by hand before check-in.</p>}
-      {r.status === 'Occupied' && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">{r.anpr === 'manual' ? 'Checked in by manual verification' : 'ANPR match (simulated camera)'}</span>
-          <Button size="sm" variant="soft" className="ml-auto" onClick={() => act({ type: 'parkingRelease', reservationId: r.id }, `${r.slotId} released`)}>
-            Release slot
-          </Button>
-        </div>
-      )}
-    </li>
+    <Card>
+      <CardHeader title="Occupancy forecast" action={<SimTag />} />
+      <LineChart
+        label="Expected cars per hour against the capacity"
+        labels={points.map((p) => wita(p.time))}
+        format={(v) => `${v} cars`}
+        series={[
+          { id: 'cars', label: 'Expected cars', values: points.map((p) => p.cars), color: seriesColor(1), area: true },
+          { id: 'capacity', label: 'Capacity', values: points.map(() => capacity), color: seriesColor(0), muted: true },
+        ]}
+      />
+      <p className="mt-3 rounded-panel bg-info-soft p-3 text-sm text-info-text">
+        Peak of {peak.cars} cars around {wita(peak.time)}. {peak.cars >= capacity ? 'Open the overflow field before that hour.' : `${capacity - peak.cars} bays stay free.`} Rule: a car stays five hours, and one car comes for every three departing passengers.
+      </p>
+    </Card>
+  )
+}
+
+function TariffCard() {
+  const { state } = useDemo()
+  const t = parkingTariff(state)
+  return (
+    <Card>
+      <CardHeader title="Parking tariff" action={<LinkButton to="/finance/tariffs?tab=parking">Change rates</LinkButton>} />
+      <dl className="space-y-1.5 text-sm">
+        {[
+          ['First hour', idr(t.firstHour)],
+          ['Each next hour', idr(t.nextHour)],
+          ['Day maximum', idr(t.dayMax)],
+          [`Entry ${t.peakFrom} to ${t.peakTo}`, `× ${t.peakMultiplier}`],
+          [`Charging, ${EV.kw} kW`, `${idr(EV.perKwh)} per kWh`],
+        ].map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3">
+            <dt className="text-muted">{k}</dt>
+            <dd className="tabular">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="mt-3 space-y-1.5 text-xs text-body">
+        {[1, 3, 8].map((h) => {
+          const fee = timeFee(t, at('10:00'), addMin(at('10:00'), h * 60))
+          return (
+            <li key={h} className="rounded-xl bg-raised px-3 py-2">
+              <span className="font-semibold">{h} h from 10:00:</span> {fee.formula}
+            </li>
+          )
+        })}
+      </ul>
+    </Card>
   )
 }
 
 export function Parking() {
   const { state } = useDemo()
-  const { act } = useAct()
-  const [plate, setPlate] = useState('')
-  const [zone, setZone] = useState<string | null>(null)
-  const [surge, setSurge] = useState(false)
+  const [bayId, setBay] = useParam('bay')
+  const [paying, setPaying] = useState<string>()
   const counts = parkingCounts(state)
-  const active = state.parkingReservations.filter((r) => r.status !== 'Released').reverse()
-  const valet = state.parkingReservations.filter((r) => r.lineId)
-  const valetTask = state.tasks.find((t) => t.lineId && valet.some((v) => v.lineId === t.lineId))
-  const base = 15_000
+  const waiting = waitingAtExit(state).length
+  const bay = state.parking.find((p) => p.id === bayId)
   return (
     <>
-      <PageIntro action={<LinkButton to="/data/parking">Edit bookings</LinkButton>}>Reserved and occupied slots never overlap, so the counts always add up to 30. Plates and camera reads are fictional.</PageIntro>
+      <PageIntro action={<LinkButton to="/data/parking">Edit bookings</LinkButton>}>Cameras read the plate, the tariff sets the fee, and the exit barrier opens after payment. Plates are fictional.</PageIntro>
+      <DeviceStrip module="M7" />
       <KpiRow>
-        <Kpi label="Capacity" value={counts.capacity} basis="Conceptual 30-slot car park" to="/mobility/parking" />
-        <Kpi label="Occupied" value={counts.occupied} basis="Slots with a car checked in" to="/mobility/parking" />
-        <Kpi label="Reserved" value={counts.reserved} basis="Slots held for a reservation, not yet occupied" to="/mobility/parking" />
-        <Kpi label="Available" value={counts.available} tone={counts.available === 0 ? 'danger' : undefined} basis="Capacity − occupied − reserved" to="/mobility/parking" />
+        <Kpi label="Occupied" value={counts.occupied} sub={`of ${counts.capacity} bays`} basis="Bays with a car checked in" to="/mobility/parking?status=Occupied" />
+        <Kpi label="Reserved" value={counts.reserved} basis="Bays held for a booking, car not here yet" to="/mobility/parking?status=Reserved" />
+        <Kpi label="Available" value={counts.available} tone={counts.available === 0 ? 'danger' : undefined} basis="Capacity less occupied and reserved bays" to="/mobility/parking" />
+        <Kpi label="Waiting at the exit" value={waiting} tone={waiting ? 'warning' : undefined} sub={waiting ? 'Fee open, barrier closed' : 'No car waits'} basis="Cars read at the exit that still have to pay" to="/mobility/parking" />
       </KpiRow>
-      <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
-        <Card>
-          <CardHeader
-            title="Slot map"
-            action={
-              <span className="flex flex-wrap gap-3 text-xs text-muted">
-                {(['available', 'reserved', 'occupied'] as const).map((s) => (
-                  <span key={s} className="flex items-center gap-1.5">
-                    <span aria-hidden className={cn('size-3 rounded border', SLOT_STYLE[s])} />
-                    {s}
-                  </span>
-                ))}
-              </span>
-            }
-          />
-          {(['P1', 'P2', 'P3'] as const).map((z) => (
-            <div key={z} className="mb-3">
-              <button type="button" onClick={() => setZone(zone === z ? null : z)} className="mb-1.5 cursor-pointer text-xs font-semibold text-muted hover:text-fg" aria-pressed={zone === z}>
-                Zone {z}
-              </button>
-              <ul className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-                {state.parking
-                  .filter((s) => s.zone === z)
-                  .map((s) => (
-                    <li key={s.id} title={`${s.id}: ${s.status}${s.plate ? `, ${s.plate}` : ''}`} className={cn('grid h-11 place-items-center rounded-lg border text-[10px] font-medium tabular', SLOT_STYLE[s.status], zone && zone !== z && 'opacity-40')}>
-                      {s.id.slice(3)}
-                      <span className="sr-only">
-                        {s.id} {s.status}
-                      </span>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          ))}
-        </Card>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[3fr_2fr]">
         <div className="min-w-0 space-y-4">
-          <Card>
-            <CardHeader title="Reserve a slot" />
-            <form
-              className="flex flex-wrap gap-2"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (act({ type: 'reserveParking', plate }, 'Slot reserved')) setPlate('')
-              }}
-            >
-              <Input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="Plate, e.g. DEMO-777" aria-label="Plate" className="min-w-0 flex-1" />
-              <Button type="submit" variant="accent" disabled={!plate.trim()}>
-                Reserve
-              </Button>
-            </form>
-            {counts.available === 0 && <p className="mt-2 text-xs text-warning">Parking is full. The reservation is refused; offer a later slot or the waitlist.</p>}
-          </Card>
-          <Card>
-            <CardHeader title="Tariff preview" action={<SimTag />} />
-            <p className="text-sm">
-              Standard rate <span className="font-semibold tabular">{idr(base)}</span> per hour (demo).
-            </p>
-            <label className="mt-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-[var(--color-accent)]" checked={surge} onChange={(e) => setSurge(e.target.checked)} />
-              Preview the peak-day recommendation (+20%)
-            </label>
-            {surge && <p className="mt-2 text-sm">Recommended peak rate {idr(base * 1.2)} per hour. Preview only: confirmed quotations and valet lines keep their price.</p>}
-          </Card>
+          <BayMap selected={bayId} onPick={setBay} />
+          <Reservations onOpen={setBay} onPay={setPaying} />
+          <Forecast />
         </div>
-        <Card>
-          <CardHeader title="Reservations and ANPR" action={<SimTag>Mock ANPR</SimTag>} />
-          {active.length === 0 ? (
-            <EmptyState title="No active reservations" />
-          ) : (
-            <ul className="space-y-2">
-              {active.map((r) => (
-                <ReservationRow key={r.id} r={r} />
-              ))}
-            </ul>
-          )}
-        </Card>
-        <Card>
-          <CardHeader title="Valet records" />
-          {valet.length === 0 ? (
-            <EmptyState title="No valet service booked">A valet line on a confirmed order reserves a slot for plate DEMO-001.</EmptyState>
-          ) : (
-            <ul className="space-y-2">
-              {valet.map((v) => (
-                <li key={v.id} className="flex flex-wrap items-center gap-2 rounded-panel bg-raised p-3 text-sm">
-                  <RecLink id={v.id} />
-                  <span>
-                    {v.plate} · {v.slotId}
-                  </span>
-                  <Status status={v.status} className="ml-auto" />
-                  {valetTask && (
-                    <span className="w-full text-xs text-muted">
-                      Handover task <RecLink id={valetTask.id} /> is {valetTask.status}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <div className="min-w-0 space-y-4">
+          <GatePanel onPay={setPaying} />
+          <Waitlist />
+          <Valet />
+          <TariffCard />
+        </div>
       </div>
+      {bay && !paying && <BayDialog key={bay.id} bay={bay} onPay={setPaying} onClose={() => setBay()} />}
+      {paying && <PaymentDialog target={paying} methods={GATE_METHODS} onClose={() => setPaying(undefined)} />}
     </>
   )
 }

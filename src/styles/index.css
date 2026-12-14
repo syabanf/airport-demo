@@ -268,7 +268,17 @@
   size: A4;
   margin: 12mm;
 }
+/* `DocumentDialog` puts its document here. It exists only on paper, and then it is the only thing on it. */
+.print-root {
+  display: none;
+}
 @media print {
+  body:has(> .print-root) > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+  }
   .no-print {
     display: none !important;
   }

@@ -20,7 +20,11 @@ const NEW: Record<RecordTypeId, Form> = {
   trips: { label: 'Extra run', destination: 'Negara', vehicleId: 'VH-006', driverId: 'ST-016' },
   parking: { plate: 'demo-777' },
   customers: { name: 'New Charter' },
+  loungeBookings: { guestName: 'Guest Z', startAt: '16:00' },
+  loungeMenu: { name: 'Iced latte', price: '48000' },
   tenants: { name: 'New Shop' },
+  spareParts: { name: 'Spare belt' },
+  pmPlans: { title: 'Monthly pump check' },
 }
 
 describe('records', () => {

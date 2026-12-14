@@ -59,9 +59,9 @@ function WrongRole({ roles, app }: { roles: readonly RoleId[]; app: string }) {
 
 /**
  * Phone shell for the passenger portal and the staff app. Full screen on phones; a 390 px device frame
- * with a screen index beside it from `lg` up.
+ * with a screen index beside it from `lg` up. `more` lists screens that the app opens from its home tiles, not the bar.
  */
-export function MobileShell({ title, intro, tabs, roles }: { title: string; intro: string; tabs: readonly PhoneTab[]; roles: readonly RoleId[] }) {
+export function MobileShell({ title, intro, tabs, more = [], roles }: { title: string; intro: string; tabs: readonly PhoneTab[]; more?: readonly PhoneTab[]; roles: readonly RoleId[] }) {
   const { pathname } = useLocation()
   const { role, state } = useDemo()
   const { guided } = useFlow()
@@ -85,7 +85,7 @@ export function MobileShell({ title, intro, tabs, roles }: { title: string; intr
         <p className="mt-3 text-sm text-muted">{intro}</p>
         <p className="mt-2 text-xs font-semibold tracking-wide text-info-text uppercase">Simulated · {wita(state.clock)} WITA</p>
         <ul className="mt-6 space-y-1">
-          {tabs.map((s) => (
+          {[...tabs, ...more].map((s) => (
             <li key={s.to}>
               <NavLink
                 to={s.to}
@@ -102,7 +102,7 @@ export function MobileShell({ title, intro, tabs, roles }: { title: string; intr
           <ArrowLeft aria-hidden className="size-4" /> Back to the console
         </Link>
       </aside>
-      <div className="relative h-full w-full overflow-hidden bg-canvas md:my-auto md:h-[844px] md:w-[390px] md:shrink-0 md:rounded-phone md:border-[10px] md:border-ink md:shadow-float md:ring-1 md:ring-line-strong">
+      <div className="relative h-full w-full transform-gpu overflow-hidden bg-canvas md:my-auto md:h-[844px] md:w-[390px] md:shrink-0 md:rounded-phone md:border-[10px] md:border-ink md:shadow-float md:ring-1 md:ring-line-strong">
         <div ref={scroller} className="no-scrollbar h-full overflow-y-auto overscroll-contain">
           {allowed ? <Outlet /> : <WrongRole roles={roles} app={title} />}
         </div>

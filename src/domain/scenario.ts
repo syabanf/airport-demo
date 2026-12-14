@@ -1,7 +1,9 @@
 import { ALL_CODES } from './catalogue'
 import { run, type Command } from './commands'
+import { passCode } from './lounge'
 import type { Actor, DemoState, Flow, RoleId } from './model'
 import { seed } from './seed'
+import { PLANS } from './seedAvsec'
 import { at } from './time'
 
 type Body = Command extends infer C ? (C extends { requestId: string } ? Omit<C, 'requestId'> : never) : never
@@ -44,36 +46,53 @@ export const closeIncident = (incidentId: string): Step[] => [
   ['duty', { type: 'closeIncident', incidentId, reason: 'All response actions verified' }],
 ]
 
-/** 10:15 to 11:20: DEMO-101 lands at 10:30 and the team delivers all five services. */
+/** A transfer from the depot to the drop-off, then the dispatcher's check. */
+const drive = (tripId: string): Step[] => [
+  ...[1, 2, 3, 4].map((): Step => ['dispatcher', { type: 'advanceTrip', tripId }]),
+  ['dispatcher', { type: 'verifyTrip', tripId }],
+]
+const serve = (serviceRequestId: string, steps: number): Step[] => Array.from({ length: steps }, (): Step => ['concierge', { type: 'advanceRequest', serviceRequestId }])
+const landed = (flightId: string, hhmm: string): Step => ['airside', { type: 'setFlightActual', flightId, time: at(hhmm) }]
+
+/** 10:15 to 11:20: DEMO-101 lands at 10:30 and the team delivers all five services. The other guests of the morning are served too. */
 export const ARRIVAL: readonly Step[] = [
   clock('10:15'),
+  ...drive('TRP-900'),
+  ...serve('SRV-902', 2),
   ...start('staff', 'TSK-001'),
   clock('10:20'),
   ...start('staff', 'TSK-003'),
   ['dispatcher', { type: 'advanceTrip', tripId: 'TRP-001' }],
   clock('10:30'),
+  landed('FLT-001', '10:30'),
   ...start('concierge', 'TSK-002'),
-  ['concierge', { type: 'loungeStep', reservationId: 'RES-001' }],
+  ['concierge', { type: 'scanPass', code: passCode('RES-001'), via: 'scanner' }],
   clock('10:40'),
   ...finish('staff', 'supervisor', 'TSK-003'),
   clock('10:45'),
+  ...drive('TRP-904'),
   ...finish('staff', 'supervisor', 'TSK-001'),
   ['dispatcher', { type: 'advanceTrip', tripId: 'TRP-001' }],
   clock('10:50'),
   ['dispatcher', { type: 'advanceTrip', tripId: 'TRP-001' }],
   clock('11:00'),
   ...finish('concierge', 'concierge', 'TSK-002'),
-  ['concierge', { type: 'loungeStep', reservationId: 'RES-001' }],
+  ['concierge', { type: 'loungeCheckOut', reservationId: 'RES-001' }],
   ['concierge', { type: 'parkingCheckIn', reservationId: 'PRK-001', anprPlate: 'DEMO-001' }],
   ...start('concierge', 'TSK-005'),
   clock('11:10'),
   ...finish('concierge', 'concierge', 'TSK-005'),
   clock('11:20'),
+  landed('FLT-009', '11:17'),
+  ...serve('SRV-904', 2),
+  ...serve('SRV-905', 3),
   ['dispatcher', { type: 'advanceTrip', tripId: 'TRP-001' }],
   ['dispatcher', { type: 'verifyTrip', tripId: 'TRP-001' }],
 ]
 
-/** The guided flow: the SRS modules in order, one point per requirement. */
+const FIRE = PLANS.find((p) => p.id === 'fire')!
+
+/** The guided flow: the SRS modules in order, at least one point per requirement. */
 export const CHAPTERS: readonly Chapter[] = [
   {
     id: 'M1',
@@ -114,8 +133,8 @@ export const CHAPTERS: readonly Chapter[] = [
       {
         fr: 'FR-M1-04',
         title: 'Try it before you do it',
-        text: 'Pick a problem and run the test. It uses a copy, so the real plan stays safe.',
-        story: 'What if a jet is even later, or more jets come? Pick a problem, run it and compare before with after.',
+        text: 'Pick a problem and see what it breaks. It uses a copy, so the real plan stays safe.',
+        story: 'What if a jet is even later, or more jets come? Close the runway, bring a storm or take a machine away, and compare before with after.',
         role: 'duty',
         screen: '/operations/simulator',
         look: 'Scenario',
@@ -143,6 +162,127 @@ export const CHAPTERS: readonly Chapter[] = [
     ],
   },
   {
+    id: 'M2',
+    name: 'Flights and runway',
+    points: [
+      {
+        fr: 'FR-M2-01',
+        title: 'One list for every flight',
+        text: 'Aircraft type, registration, guests and times. Every desk reads the same list.',
+        story: 'The airside controller works here. DEMO-101 now shows 10:30, because the flight feed changed it a minute ago. Click a row to change an estimate by hand.',
+        role: 'airside',
+        screen: '/airside',
+        look: 'Flight schedule',
+      },
+      {
+        fr: 'FR-M2-02',
+        title: 'Say yes to a landing',
+        text: 'A light jet asks to land at 12:40. The checks run by themselves.',
+        story: 'The page checks the permit, the opening hours, the runway and the free stands. The controller reads the four answers and decides.',
+        role: 'airside',
+        screen: '/airside/slots?id=SLT-902',
+        look: 'SLT-902',
+        action: {
+          button: 'Approve the slot',
+          result: 'Approved. The jet is on the flight list, and it needs a stand.',
+          steps: [['airside', { type: 'decideSlot', slotId: 'SLT-902', decision: 'Approved', reason: 'All checks pass' }]],
+        },
+      },
+      {
+        fr: 'FR-M2-03',
+        title: 'Give the jet a stand',
+        text: 'The system looks for a stand that is free, big enough and close to the lounge.',
+        story: 'Each bar is an aircraft on its stand. Two aircraft never get the same stand at the same time. The controller can pick another stand by hand.',
+        role: 'airside',
+        screen: '/airside/stands',
+        look: 'Stand plan',
+        action: {
+          button: 'Park it on stand 4',
+          result: 'Stand 4 holds the new jet from 12:40.',
+          steps: [['airside', { type: 'allocateStand', flightId: 'FLT-015', stand: 'Stand 4', reason: 'Free and wide enough' }]],
+        },
+      },
+      {
+        fr: 'FR-M2-04',
+        title: 'Know when it can leave',
+        text: 'DEMO-202 gets ready to go. The system predicts when its doors close.',
+        story: 'Pilots, ground team and tower plan with the same two times: ready to leave, and allowed to start. The page shows how sure the prediction is.',
+        role: 'airside',
+        screen: '/airside/acdm?id=FLT-002',
+        look: 'Prediction',
+      },
+      {
+        fr: 'FR-M2-05',
+        title: 'The camera sees the work',
+        text: 'An apron camera sees the fuel truck at DEMO-202. Nobody has to type the time.',
+        story: 'Fuel, food, guests on board, pushback: each step gets its time from the camera. The drawing stands in for a real camera. An officer confirms before the time counts.',
+        role: 'airside',
+        screen: '/airside/acdm?id=FLT-002',
+        look: 'Turnaround steps',
+        action: {
+          button: 'Confirm the fuel time',
+          result: 'Fuel confirmed at 08:58.',
+          steps: [['airside', { type: 'confirmTurnStep', detectionId: 'CAM-917' }]],
+        },
+      },
+      {
+        fr: 'FR-M2-06',
+        title: 'Keep the runway clean',
+        text: 'The radar finds something on the runway. A small part can break an engine.',
+        story: 'The map puts a dot where the object lies. One officer removes it, and the controller checks the runway again before the case closes.',
+        role: 'airside',
+        screen: '/airside/safety',
+        look: 'Findings',
+        action: {
+          button: 'Find it and remove it',
+          result: 'Removed and checked. The runway is clean.',
+          steps: [
+            ['system', { type: 'simulateFod' }],
+            ['airside', { type: 'dispatchFod', findingId: 'FOD-001', officerId: 'ST-027' }],
+            ['airside', { type: 'removeFod', findingId: 'FOD-001', note: 'Picked up and bagged' }],
+            ['airside', { type: 'verifyFod', findingId: 'FOD-001' }],
+            ['airside', { type: 'verifyFod', findingId: 'FOD-902' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M2-07',
+        title: 'Move the birds away',
+        text: '35 egrets sit where planes touch down. Send someone.',
+        story: 'The airport lies between rice fields and the sea, so birds come at sunrise and sunset. The chart below shows the risk for each hour of the day.',
+        role: 'airside',
+        screen: '/airside/safety?tab=wildlife',
+        look: 'Sightings',
+        action: {
+          button: 'Send the bird team',
+          result: 'The birds left towards the rice fields.',
+          steps: [
+            ['system', { type: 'simulateBirdStrikeRisk' }],
+            ['airside', { type: 'assignDispersal', sightingId: 'WLD-001', officerId: 'ST-027', method: 'Vehicle and siren' }],
+            ['airside', { type: 'completeDispersal', sightingId: 'WLD-001', result: 'Flock left towards the rice fields' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M2-08',
+        title: 'Is the wind too strong?',
+        text: 'The wind picks up. Each plane has its own limit for wind from the side.',
+        story: 'The weather station sends a new report. The system compares the wind with every flight still to come and lists those near their limit. The controller decides what happens.',
+        role: 'airside',
+        screen: '/airside/weather',
+        look: 'Forecast impact',
+        action: {
+          button: 'Let the wind pick up',
+          result: 'DEMO-101 stays under its limit. The controller keeps the landing.',
+          steps: [
+            ['system', { type: 'simulateWeather', level: 'strong-wind' }],
+            ['airside', { type: 'decideWeatherImpact', flightId: 'FLT-001', decision: 'Dismissed', reason: 'Only the gusts come close. The steady wind stays under the limit.' }],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: 'M3',
     name: 'Guests',
     points: [
@@ -157,7 +297,7 @@ export const CHAPTERS: readonly Chapter[] = [
         action: {
           button: 'Ask for 5 services',
           result: 'Price ready: Rp14,250,000 for 5 services.',
-          then: { screen: '/guest/services', look: 'Review your quotation' },
+          then: { screen: '/guest/services', look: 'Your quotation' },
           steps: [['concierge', { type: 'quoteOrder', journeyId: 'JRN-001', codes: [...ALL_CODES] }]],
         },
       },
@@ -186,11 +326,55 @@ export const CHAPTERS: readonly Chapter[] = [
         story: 'Lounge A has 12 seats. When a lounge is full, the system says no and offers the other one. Guests never arrive to find no seat.',
         role: 'concierge',
         screen: '/passengers/lounge',
-        look: 'Reservations',
+        look: 'Bookings today',
         action: {
           button: 'Confirm the booking',
           result: 'Booked. Lounge A holds seats for 2 guests.',
           steps: [['concierge', { type: 'confirmOrder', orderId: 'ORD-001', quoteVersion: 1 }]],
+        },
+      },
+      {
+        fr: 'FR-M3-04',
+        title: 'The pass is on the phone',
+        text: 'The booking becomes a QR pass. No paper, no waiting at a desk.',
+        story: 'Guest A can also book a lounge alone here: pick the lounge, the time and the number of guests, then pay with QRIS. The menu opens on this page too.',
+        role: 'guest',
+        screen: '/guest/lounge',
+        look: 'Lounge pass',
+      },
+      {
+        fr: 'FR-M3-04',
+        title: 'Scan at the lounge door',
+        text: 'Guest O arrives, pays and shows the pass. The door checks it.',
+        story: 'Green means welcome and shows the seats. Red says why: wrong code, used pass, too early or lounge full. The desk can scan with a camera or type the code.',
+        role: 'concierge',
+        screen: '/passengers/lounge/check-in',
+        look: 'Last checks',
+        action: {
+          button: 'Scan the pass',
+          result: 'Pass accepted. Guest O has seats A-05 and A-06.',
+          steps: [
+            ['concierge', { type: 'pay', target: 'RES-904', method: 'qris' }],
+            ['concierge', { type: 'scanPass', code: passCode('RES-904'), via: 'scanner' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M3-04',
+        title: 'Order to the seat',
+        text: 'Two coffees and a fruit plate for seat A-05. The kitchen sees it at once.',
+        story: 'This is the till of the lounge. The order goes to the kitchen and the bar, then to the seat. The guest pays by QRIS, card, cash or on account, and gets a receipt.',
+        role: 'concierge',
+        screen: '/passengers/lounge/pos?tab=tickets',
+        look: 'Lounge orders',
+        action: {
+          button: 'Order, serve and pay',
+          result: 'Served and paid by QRIS. The receipt is ready to print.',
+          steps: [
+            ['concierge', { type: 'posOrder', loungeId: 'LNG-A', seat: 'A-05', reservationId: 'RES-904', items: [{ menuId: 'MNU-007', qty: 2 }, { menuId: 'MNU-005', qty: 1 }] }],
+            ...[0, 1, 2].map((): Step => ['concierge', { type: 'posAdvance', ticketId: 'POS-001' }]),
+            ['concierge', { type: 'pay', target: 'POS-001', method: 'qris' }],
+          ],
         },
       },
       {
@@ -225,6 +409,119 @@ export const CHAPTERS: readonly Chapter[] = [
           steps: [
             ['concierge', { type: 'submitFeedback', guestId: 'PAX-003', rating: 2, text: 'Waited too long for the bags' }],
             ['concierge', { type: 'followUpFeedback', feedbackId: 'FB-003' }],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: 'M4',
+    name: 'Security and safety',
+    points: [
+      {
+        fr: 'FR-M4-01',
+        title: 'Cameras that ask for help',
+        text: 'A camera sees a bag with nobody near it. A person looks first.',
+        story: 'The pictures are drawings, so this demo shows no real people. The system says how sure it is. A security officer confirms or dismisses, and nobody is stopped by the software.',
+        role: 'avsec',
+        screen: '/security',
+        look: 'Detections',
+        action: {
+          button: 'Check the bag',
+          result: 'The owner came back for it. Case closed.',
+          steps: [
+            ['system', { type: 'simulateDetection', kind: 'Unattended bag' }],
+            ['avsec', { type: 'confirmDetection', detectionId: 'DET-001', officerId: 'ST-025', reason: 'A bag stands alone at the seats' }],
+            ['avsec', { type: 'startResponse', detectionId: 'DET-001' }],
+            ['avsec', { type: 'closeDetection', detectionId: 'DET-001', finding: 'The owner came back and opened the bag' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M4-02',
+        title: 'Guard the fence and the beach',
+        text: 'Someone stands at the north fence. Send a patrol.',
+        story: 'One side of the airport is a beach. Heat cameras and fence sensors tell a person from a dog, a wave or the wind.',
+        role: 'avsec',
+        screen: '/security/perimeter',
+        look: 'Alarms',
+        action: {
+          button: 'Send a patrol',
+          result: 'A farmer looked for his goat. The fence is fine.',
+          steps: [
+            ['system', { type: 'simulatePerimeterAlarm', cause: 'Person', zoneId: 'N2' }],
+            ['avsec', { type: 'dispatchPatrol', alarmId: 'PIA-001', officerId: 'ST-025' }],
+            ['avsec', { type: 'arrivePatrol', alarmId: 'PIA-001' }],
+            ['avsec', { type: 'closePerimeterAlarm', alarmId: 'PIA-001', cause: 'Person', finding: 'A farmer looked for his goat outside the fence' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M4-03',
+        title: 'Only the right people get in',
+        text: 'A badge was refused at a door. The supervisor looks at why.',
+        story: 'Each door checks the pass, its areas, its end date and the face of the holder. When the door says no, a supervisor can let the person in with a written reason.',
+        role: 'avsec',
+        screen: '/security/access?tab=exceptions',
+        look: 'Exceptions',
+        action: {
+          button: 'Let them in once',
+          result: 'Door opened one time. The reason is in the log.',
+          steps: [['avsec', { type: 'decideAccess', readId: 'RD-910', grant: true, reason: 'Collects guest bags with the concierge' }]],
+        },
+      },
+      {
+        fr: 'FR-M4-04',
+        title: 'Look inside the bag',
+        text: 'The X-ray marks a sharp shape. An officer opens the bag.',
+        story: 'The system draws a box around what it noticed and names the category. The officer decides: clear, or open it by hand.',
+        role: 'avsec',
+        screen: '/security/screening',
+        look: 'Latest bags',
+        action: {
+          button: 'Scan a bag',
+          result: 'Scissors found. Security keeps them, and the guest goes on.',
+          steps: [
+            ['system', { type: 'simulateBag', laneId: 'LANE-1' }],
+            ['avsec', { type: 'decideBag', bagId: 'BAG-001', decision: 'check', reason: '' }],
+            ['avsec', { type: 'recordBagCheck', bagId: 'BAG-001', note: 'Scissors in the side pocket', seized: { item: 'Scissors', category: 'Sharp object', action: 'Kept by security' } }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M4-05',
+        title: 'Practise for a bad day',
+        text: 'Run a fire drill: alarm, fire trucks, everyone out, count the people.',
+        story: 'There is a plan for fire, an aircraft accident, an earthquake with a tsunami, and a bomb threat. Each step has an owner and a time limit.',
+        role: 'avsec',
+        screen: '/security/emergency',
+        look: 'Building fire',
+        action: {
+          button: 'Run the fire drill',
+          result: 'Everyone is counted. The drill is over.',
+          then: { screen: '/security/emergency', look: 'Drills and activations' },
+          steps: [
+            ['avsec', { type: 'activateEmergency', planId: 'fire', mode: 'Drill', location: 'Terminal, ground floor' }],
+            ...FIRE.steps.map((_, index): Step => ['avsec', { type: 'completeEmergencyStep', emergencyId: 'EMG-001', index }]),
+            ...FIRE.points.map(([pointId, counted]): Step => ['avsec', { type: 'setHeadcount', emergencyId: 'EMG-001', pointId, counted }]),
+            ['avsec', { type: 'standDown', emergencyId: 'EMG-001', reason: 'Building empty and everyone counted' }],
+          ],
+        },
+      },
+      {
+        fr: 'FR-M4-06',
+        title: 'Say it before it hurts',
+        text: 'A worker saw oil on the service road. Anyone can report it, without a name.',
+        story: 'The grid shows how likely and how bad each danger is. Red squares come first. Every report gets an owner and a date.',
+        role: 'avsec',
+        screen: '/security/sms',
+        look: 'Risk matrix',
+        action: {
+          button: 'Report the oil',
+          result: 'Reported. The ground team owns it now.',
+          steps: [
+            ['staff', { type: 'reportHazard', title: 'Oil on the service road', detail: 'A patch of one metre behind stand 2.', category: 'Vehicles', location: 'Apron service road', risk: { likelihood: 4, severity: 3 }, anonymous: true }],
+            ['avsec', { type: 'assignHazard', hazardId: 'HZD-001', ownerId: 'ST-006', risk: { likelihood: 4, severity: 3 } }],
           ],
         },
       },
@@ -291,6 +588,38 @@ export const CHAPTERS: readonly Chapter[] = [
         look: 'Ground support equipment',
       },
       {
+        fr: 'FR-M6-01',
+        title: 'From a fault to a repair',
+        text: 'A pay station in the car park is dead. Anyone can report a fault from any page.',
+        story: 'The engineer turns the report into a repair job. The job lists the checks, the parts, the hours and the cost. A part that runs low gets ordered from here.',
+        role: 'engineer',
+        screen: '/assets/requests?id=MR-902',
+        look: 'Inbox',
+        action: {
+          button: 'Make it a repair job',
+          result: 'Repair job WO-001 is open, with an engineer and a checklist.',
+          then: { screen: '/assets/work-orders/WO-001', look: 'Next step' },
+          steps: [['engineer', { type: 'decideRequest', mrId: 'MR-902', decision: 'convert', ownerId: 'ST-019' }]],
+        },
+      },
+      {
+        fr: 'FR-M6-01',
+        title: 'Every device has a pulse',
+        text: 'Cameras, scanners, sensors and payment machines all report that they are alive.',
+        story: 'The page covers all eight parts of the airport. When the plate camera stops, the gate team types the plates until it is back.',
+        role: 'engineer',
+        screen: '/devices?module=M7',
+        look: 'Devices',
+        action: {
+          button: 'Break a camera and fix it',
+          result: 'The camera went dark, the engineer restarted it, and it works again.',
+          steps: [
+            ['system', { type: 'setDeviceStatus', deviceId: 'DEV-047', status: 'offline' }],
+            ['engineer', { type: 'restartDevice', deviceId: 'DEV-047' }],
+          ],
+        },
+      },
+      {
         fr: 'FR-M6-02',
         title: 'Stop it before it breaks',
         text: 'Power unit GPU-001 is getting too hot. Use the spare.',
@@ -305,7 +634,7 @@ export const CHAPTERS: readonly Chapter[] = [
           steps: [
             ['system', { type: 'raiseConditionMock', assetId: 'AST-GPU-001' }],
             clock('09:15'),
-            ['duty', { type: 'acknowledgeAlert', alertId: 'ALR-002' }],
+            ['duty', { type: 'acknowledgeAlert', alertId: 'ALR-005' }],
             ['engineer', { type: 'approveHold', assetId: 'AST-GPU-001', reason: 'Temperature and vibration above demo threshold' }],
             clock('09:20'),
             ['supervisor', { type: 'assignBackup', taskId: 'TSK-001', assetId: 'AST-GPU-002' }],
@@ -382,6 +711,15 @@ export const CHAPTERS: readonly Chapter[] = [
           result: 'The car picks the guests up at 10:50.',
           steps: [['dispatcher', { type: 'confirmTrip', tripId: 'TRP-001' }]],
         },
+      },
+      {
+        fr: 'FR-M7-02',
+        title: 'Follow the car on the phone',
+        text: 'The guest sees the driver, the plate and the car on the map.',
+        story: 'Press Play on the phone. The clock runs one minute per second: the driver comes from Negara, picks the guests up and drives them to Medewi. The plane, the valet and the helpers show up here too. The positions are simulated.',
+        role: 'guest',
+        screen: '/guest/track?id=TRP-001',
+        look: 'Live position',
       },
       {
         fr: 'FR-M7-03',
@@ -503,7 +841,7 @@ export function play(state: DemoState, steps: readonly Step[], key: string): Dem
 export function stateAt(flow: Flow | undefined): DemoState {
   if (!flow) return seed()
   const ran = POINTS.slice(0, flow.done ? flow.at + 1 : flow.at)
-  const state = ran.reduce((s, p) => (p.action ? play(s, p.action.steps, p.fr) : s), seed())
+  const state = ran.reduce((s, p, i) => (p.action ? play(s, p.action.steps, `${p.fr}-${i}`) : s), seed())
   return { ...state, flow }
 }
 

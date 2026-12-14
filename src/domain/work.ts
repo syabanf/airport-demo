@@ -1,6 +1,15 @@
+import { airsideWork } from './airside'
+import { avsecWork } from './avsec'
+import { careWork } from './care'
 import { item } from './catalogue'
+import { cmmsWork } from './cmms'
+import { commerceWork } from './commerce'
+import { controlWork } from './control'
+import { devicesWork } from './devices'
+import { landsideWork } from './landside'
 import type { DemoState, RoleId } from './model'
 import { wita } from './time'
+import { workforceWork } from './workforce'
 
 /** One thing a role can act on now, with where to do it. */
 export interface WorkItem {
@@ -10,6 +19,8 @@ export interface WorkItem {
   to: string
   urgent?: boolean
 }
+
+const MODULE_WORK = [airsideWork, avsecWork, careWork, cmmsWork, commerceWork, controlWork, devicesWork, landsideWork, workforceWork]
 
 const verifier = (s: DemoState, taskId: string) => {
   const line = s.lines.find((l) => l.id === s.tasks.find((t) => t.id === taskId)?.lineId)
@@ -38,13 +49,13 @@ export function workFor(s: DemoState, role: RoleId): WorkItem[] {
       for (const j of s.journeys.filter((x) => x.id === 'JRN-001' && !s.orders.some((o) => o.journeyId === x.id))) add({ id: `${j.id}-quote`, title: `Quote services for ${j.id}`, detail: 'Guest arrival booked, no services yet', to: `/passengers/${j.id}` })
       for (const o of s.orders.filter((x) => !x.confirmedAt)) add({ id: `${o.id}-confirm`, title: `Confirm ${o.id}`, detail: `Quotation v${o.quoteVersion} waits for confirmation`, to: `/passengers/${o.journeyId}` })
       for (const t of submittedFor('concierge')) add({ id: t.id, title: `Verify ${t.id} ${t.name}`, detail: 'Submitted by staff', to: '/passengers/fbo' })
-      for (const r of s.reservations.filter((x) => x.status === 'Reserved' && Date.parse(x.startAt) <= Date.parse(s.clock))) add({ id: r.id, title: `Check in ${r.quantity} guests (${r.id})`, detail: `Lounge window starts ${wita(r.startAt)}`, to: '/passengers/lounge' })
+      for (const r of s.reservations.filter((x) => x.status === 'Reserved' && Date.parse(x.startAt) <= Date.parse(s.clock))) add({ id: r.id, title: `Check in ${r.quantity} guests (${r.id})`, detail: `Lounge window starts ${wita(r.startAt)}`, to: `/passengers/lounge/check-in?id=${r.id}` })
       for (const f of s.feedback.filter((x) => x.followUp === 'open')) add({ id: f.id, title: `Recover service for ${f.id}`, detail: `"${f.text}"`, to: '/passengers/experience', urgent: true })
       break
     case 'supervisor':
       for (const p of pending('assignment')) add({ id: p.id, title: `Approve assignment plan ${p.id}`, detail: `${p.items.length} tasks`, to: '/ground' })
       for (const p of pending('task-reschedule')) add({ id: p.id, title: `Approve shifted task plan ${p.id}`, detail: p.reason, to: '/ground', urgent: true })
-      for (const t of s.tasks.filter((x) => x.status === 'Blocked')) add({ id: t.id, title: `Assign backup for ${t.id}`, detail: t.blockedReason ?? 'Blocked', to: `/ground?task=${t.id}`, urgent: true })
+      for (const t of s.tasks.filter((x) => x.status === 'Blocked')) add({ id: t.id, title: `Unblock ${t.id} ${t.name}`, detail: t.blockedReason ?? 'Blocked', to: `/ground?task=${t.id}`, urgent: true })
       if (s.tasks.some((t) => t.status === 'Unassigned' && !t.mirrorsTripId) && pending('assignment').length === 0) add({ id: 'plan', title: 'Generate the assignment plan', detail: 'Confirmed tasks have no people or equipment yet', to: '/ground' })
       for (const t of submittedFor('supervisor')) add({ id: t.id, title: `Verify ${t.id} ${t.name}`, detail: 'Submitted by staff', to: `/ground?task=${t.id}` })
       break
@@ -53,7 +64,7 @@ export function workFor(s: DemoState, role: RoleId): WorkItem[] {
       break
     case 'engineer':
       for (const r of s.recommendations.filter((x) => x.state === 'Pending' && x.targetId.startsWith('AST-GPU'))) add({ id: r.id, title: r.title, detail: r.why, to: `/assets/${r.targetId}`, urgent: true })
-      for (const w of s.workOrders.filter((x) => x.status !== 'Closed')) add({ id: w.id, title: `Progress ${w.id}`, detail: `${w.title} · ${w.status}`, to: `/assets/work-orders?id=${w.id}` })
+      for (const w of s.workOrders.filter((x) => x.status !== 'Closed')) add({ id: w.id, title: `Progress ${w.id}`, detail: `${w.title} · ${w.status}`, to: `/assets/work-orders/${w.id}` })
       for (const a of s.assets.filter((x) => x.availability === 'MaintenanceHold' && s.workOrders.some((w) => w.assetId === x.id && w.status === 'Closed' && w.inspectionResult === 'pass') && !s.workOrders.some((w) => w.assetId === x.id && w.status !== 'Closed'))) add({ id: `${a.id}-release`, title: `Release ${a.id} to service`, detail: 'Work order closed with a passed inspection', to: `/assets/${a.id}` })
       for (const r of s.recommendations.filter((x) => x.state === 'Pending' && x.domain === 'M6' && !x.targetId.startsWith('AST-GPU'))) add({ id: r.id, title: r.title, detail: 'Energy proposal', to: '/assets/energy' })
       break
@@ -84,5 +95,5 @@ export function workFor(s: DemoState, role: RoleId): WorkItem[] {
       for (const i of s.incidents.filter((x) => x.status !== 'Closed')) add({ id: i.id, title: `Follow ${i.id}`, detail: i.title, to: `/operations/incidents?id=${i.id}` })
       break
   }
-  return out.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
+  return [...out, ...MODULE_WORK.flatMap((work) => work(s, role))].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
 }

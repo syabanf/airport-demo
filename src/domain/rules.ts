@@ -32,6 +32,8 @@ export function sentimentOf(rating: number, text: string): 'positive' | 'neutral
 
 /** Why a staff member cannot take a task, or null when they can. */
 export function staffBlocker(state: DemoState, staff: Staff, task: Task): string | null {
+  const absence = state.absences.find((a) => a.staffId === staff.id)
+  if (absence) return `${staff.name} is ${absence.kind === 'Sick' ? 'sick' : 'on leave'} today`
   if (!staff.skills.includes(task.requiredSkill)) return `${staff.name} lacks the ${task.requiredSkill} skill`
   if (Date.parse(staff.certificationValidUntil) < Date.parse(task.startAt)) return `${staff.name}'s certification expired on ${staff.certificationValidUntil}`
   if (Date.parse(task.startAt) < Date.parse(staff.shiftStart) || Date.parse(task.endAt) > Date.parse(staff.shiftEnd)) return `${task.id} falls outside ${staff.name}'s shift`
@@ -50,17 +52,12 @@ export function parkingCounts(state: DemoState) {
   return { capacity: state.parking.length, occupied, reserved, available: state.parking.length - occupied - reserved }
 }
 
-/** Seats left in a lounge: capacity minus occupied minus active reservations not yet checked in. */
-export function loungeAvailable(state: DemoState, loungeId: string): number {
-  const lounge = state.lounges.find((l) => l.id === loungeId)
-  if (!lounge) return 0
-  const held = state.reservations.filter((r) => r.loungeId === loungeId && r.status === 'Reserved').reduce((s, r) => s + r.quantity, 0)
-  return lounge.capacity - lounge.occupied - held
-}
-
-/** Escalation level of an unacknowledged alert: 0 none, 1 after 10 minutes, 2 after 20. */
+/** Minutes without an answer before an alert goes one step up, then two. */
+export const ESCALATE_AFTER = { critical: [5, 10], warning: [10, 20] } as const
+/** Escalation level of an unacknowledged alert: 0 none, 1 duty lead, 2 airport GM. */
 export function escalation(alert: Alert, clock: string): 0 | 1 | 2 {
   if (alert.status !== 'New' || alert.severity === 'info') return 0
   const age = diffMin(clock, alert.raisedAt)
-  return age >= 20 ? 2 : age >= 10 ? 1 : 0
+  const [first, second] = ESCALATE_AFTER[alert.severity]
+  return age >= second ? 2 : age >= first ? 1 : 0
 }

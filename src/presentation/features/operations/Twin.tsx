@@ -1,18 +1,19 @@
 import { lazy, Suspense, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { History } from 'lucide-react'
-import { DEMO_THRESHOLD } from '@/domain/rules'
-import { wita } from '@/domain/time'
+import { conditionOf, type Condition } from '@/domain/condition'
 import { cn } from '@/lib/cn'
-import { LinkButton, PageIntro, SimTag } from '../../business/parts'
+import { LinkButton, PageIntro } from '../../business/parts'
 import { useDemo } from '../../hooks/demo'
 import { useFullscreen } from '../../hooks/useFullscreen'
+import { useSetParam } from '../../hooks/useParam'
 import { Card, CardHeader } from '../../ui/Card'
 import { FullscreenButton } from '../../ui/FullscreenButton'
 import { Skeleton } from '../../ui/States'
 import { Switch } from '../../ui/Switch'
 import { Tabs } from '../../ui/Tabs'
-import { ALERT, STATUS_TEXT, STATUS_TOKEN, twinObjects, type Layer, type TwinObject, type TwinStatus } from './twinModel'
+import { TwinInspector } from './TwinInspector'
+import { ALERT, STATUS_TEXT, STATUS_TOKEN, twinObjects, type Layer, type TwinObject, type TwinStatus } from '../../business/twinModel'
 
 const Twin3D = lazy(() => import('./Twin3D'))
 
@@ -59,31 +60,67 @@ function Plan({ objects, selected, onSelect }: { objects: readonly TwinObject[];
   )
 }
 
+interface Replay {
+  id: string
+  step: number
+}
+const readingsAt = (c: Condition, step: number) => c.signals.map((x) => `${x.label.toLowerCase()} ${x.values[step]} ${x.unit}`.replace(' index', '')).join(' · ')
+
+/** Plays the readings of the selected machine back. The last step is the live one. */
+function ReplayCard({ name, condition, step, onStep }: { name: string; condition: Condition; step?: number; onStep: (step?: number) => void }) {
+  const last = condition.labels.length - 1
+  const at = step ?? last
+  return (
+    <Card>
+      <CardHeader title="Replay history" icon={<History aria-hidden className="size-4 text-muted" />} />
+      <label htmlFor="twin-replay" className="text-xs text-muted">
+        {name}, {condition.source}
+      </label>
+      <input id="twin-replay" type="range" min={0} max={last} value={at} onChange={(e) => onStep(Number(e.target.value) === last ? undefined : Number(e.target.value))} className="mt-2 w-full accent-[var(--color-accent)]" />
+      <p className="mt-2 text-sm tabular">
+        {condition.labels[at]}: {readingsAt(condition, at)}
+      </p>
+      <p className="mt-1 text-xs text-muted">
+        {step === undefined ? 'Live status. Move the slider back to see earlier readings.' : 'Earlier readings on the plan. Move the slider to the end for live status.'} Samples are simulated. Move the clock in{' '}
+        <Link to="/demo" className="underline">
+          Demo Studio
+        </Link>{' '}
+        to watch flights land.
+      </p>
+    </Card>
+  )
+}
+
 export function Twin() {
   const { state } = useDemo()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const set = useSetParam()
   const view = params.get('view') === '2d' ? '2d' : '3d'
   const [viewer, full, toggleFull] = useFullscreen<HTMLDivElement>()
   const [layers, setLayers] = useState<ReadonlySet<Layer>>(new Set(LAYERS.map((l) => l.id)))
   const [readings, setReadings] = useState(true)
-  const [selected, setSelected] = useState<string | null>('AST-GPU-001')
-  const samples = state.telemetry.filter((t) => t.assetId === 'AST-GPU-001')
-  const [replay, setReplay] = useState<number | null>(null)
-  const sample = replay === null ? undefined : samples[replay]
-  const shown = sample ?? samples[samples.length - 1]
+  const [asked] = useState(() => params.has('asset'))
+  const selected = params.get('asset') ?? 'AST-GPU-001'
+  const asset = state.assets.find((a) => a.id === selected)
+  const [replay, setReplay] = useState<Replay>()
+  const condition = asset && conditionOf(state, asset)
+  const step = replay?.id === selected ? replay.step : undefined
   const feed = state.feeds.find((f) => f.id === 'telemetry')
   const stale = feed?.status === 'stale' || feed?.status === 'offline'
 
-  const objects = twinObjects(state)
-    .filter((o) => layers.has(o.layer))
-    .map((o): TwinObject => {
-      if (!sample || o.id !== 'AST-GPU-001') return o
-      const over = sample.temperature >= DEMO_THRESHOLD.temperature && sample.vibration >= DEMO_THRESHOLD.vibration
-      return { ...o, status: over ? 'Warning' : 'Available', reading: `${sample.temperature} °C · vib ${sample.vibration} (replay)` }
-    })
-  const pick = objects.find((o) => o.id === selected)
+  const all = twinObjects(state).map((o): TwinObject => {
+    if (o.id !== selected || !condition || step === undefined) return o
+    const over = condition.signals.every((x) => ((x.values[step] ?? x.normal) - x.normal) / (x.limit - x.normal) >= 1)
+    return { ...o, status: over ? 'Warning' : 'Available', reading: `${readingsAt(condition, step)} (replay)` }
+  })
+  const objects = all.filter((o) => layers.has(o.layer))
+  const pick = all.find((o) => o.id === selected)
   const alerts = objects.filter((o) => ALERT.has(o.status))
 
+  function select(id: string) {
+    set('asset', id)
+    setReplay(undefined)
+  }
   function toggle(layer: Layer) {
     const next = new Set(layers)
     if (next.has(layer)) next.delete(layer)
@@ -93,8 +130,8 @@ export function Twin() {
 
   return (
     <>
-      <PageIntro action={<LinkButton to="/assets/AST-GPU-001">Open GPU-001 asset</LinkButton>}>
-        A live twin of a generic airport layout. Every object is bound to a record: flights follow the AODB clock, equipment shows its status and readings, lounges and parking show occupancy. Nothing here controls equipment.
+      <PageIntro action={pick?.link && <LinkButton to={pick.link}>Open {pick.label}</LinkButton>}>
+        Every object on this plan is a live record. Flights follow the clock, machines show their status, lounges and parking show who is there. The twin shows equipment and never controls it.
       </PageIntro>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
@@ -104,7 +141,7 @@ export function Twin() {
               <Tabs
                 label="View"
                 value={view}
-                onChange={(v) => setParams((p) => (p.set('view', v), p), { replace: true })}
+                onChange={(v) => set('view', v)}
                 options={[
                   { value: '3d', label: '3D' },
                   { value: '2d', label: '2D plan' },
@@ -133,11 +170,11 @@ export function Twin() {
           <div ref={viewer} className={cn('overflow-hidden bg-card', full ? 'fixed inset-0 z-[1000]' : 'relative rounded-panel')}>
             {view === '3d' ? (
               <Suspense fallback={<Skeleton className="h-[560px]" />}>
-                <Twin3D objects={objects} selected={selected} onSelect={setSelected} readings={readings} clock={state.clock} stale={stale} events={[...state.events].reverse().slice(0, 3)} className={full ? 'h-full' : 'h-[min(560px,70vh)]'} />
+                <Twin3D objects={objects} selected={selected} onSelect={select} readings={readings} clock={state.clock} stale={stale} events={state.events.slice(-3).toReversed()} startClose={asked} className={full ? 'h-full' : 'h-[min(560px,70vh)]'} />
               </Suspense>
             ) : (
               <div className={cn(full && 'grid h-full place-items-center p-4')}>
-                <Plan objects={objects} selected={selected} onSelect={setSelected} />
+                <Plan objects={objects} selected={selected} onSelect={select} />
               </div>
             )}
             {full && pick && (
@@ -160,41 +197,7 @@ export function Twin() {
         </Card>
 
         <div className="space-y-4">
-          <Card>
-            <CardHeader title="Inspector" action={<SimTag />} />
-            {pick ? (
-              <div className="space-y-3 text-sm">
-                <div>
-                  <p className="font-semibold">{pick.detail}</p>
-                  <p className="font-mono text-xs text-muted">{pick.id}</p>
-                </div>
-                {pick.status !== 'Zone' && (
-                  <p className="flex items-center gap-2">
-                    <span aria-hidden className="size-2.5 rounded-sm" style={{ background: `var(${STATUS_TOKEN[pick.status]})` }} />
-                    {STATUS_TEXT[pick.status]}
-                  </p>
-                )}
-                {pick.reading && (
-                  <p className="rounded-panel bg-info-soft px-3 py-2 text-xs font-semibold text-info-text">
-                    Live reading: <span className="tabular">{pick.reading}</span>
-                  </p>
-                )}
-                {pick.facts.length > 0 && (
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 rounded-panel bg-raised p-3 text-xs">
-                    {pick.facts.map(([k, v]) => (
-                      <div key={k} className="contents">
-                        <dt className="text-muted">{k}</dt>
-                        <dd className="tabular">{v}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {pick.link && <LinkButton to={pick.link}>Open the record</LinkButton>}
-              </div>
-            ) : (
-              <p className="text-sm text-muted">Click any aircraft, vehicle, lounge, slot or equipment unit.</p>
-            )}
-          </Card>
+          <TwinInspector id={selected} object={pick} asset={asset} />
 
           <Card>
             <CardHeader title="In alert" />
@@ -204,7 +207,7 @@ export function Twin() {
               <ul className="space-y-2">
                 {alerts.map((o) => (
                   <li key={o.id}>
-                    <button type="button" onClick={() => setSelected(o.id)} className="flex w-full cursor-pointer items-center gap-2 rounded-panel bg-raised px-3 py-2 text-left text-sm hover:bg-control">
+                    <button type="button" onClick={() => select(o.id)} className="flex w-full cursor-pointer items-center gap-2 rounded-panel bg-raised px-3 py-2 text-left text-sm hover:bg-control">
                       <span aria-hidden className="size-2.5 rounded-full" style={{ background: `var(${STATUS_TOKEN[o.status]})` }} />
                       <span className="min-w-0 flex-1 truncate">{o.detail}</span>
                       <span className="text-xs text-muted">{STATUS_TEXT[o.status]}</span>
@@ -215,32 +218,7 @@ export function Twin() {
             )}
           </Card>
 
-          <Card>
-            <CardHeader title="Replay history" icon={<History aria-hidden className="size-4 text-muted" />} />
-            <label htmlFor="twin-replay" className="text-xs text-muted">
-              GPU-001 synthetic samples ({samples.length})
-            </label>
-            <input
-              id="twin-replay"
-              type="range"
-              min={0}
-              max={Math.max(0, samples.length - 1)}
-              value={replay ?? samples.length - 1}
-              onChange={(e) => {
-                const i = Number(e.target.value)
-                setReplay(i === samples.length - 1 ? null : i)
-              }}
-              className="mt-2 w-full accent-[var(--color-accent)]"
-            />
-            {shown && (
-              <p className="mt-2 text-sm tabular">
-                {wita(shown.at)} WITA · {shown.temperature} °C · vibration {shown.vibration}
-              </p>
-            )}
-            <p className="mt-1 text-xs text-muted">
-              {replay === null ? 'Showing live status.' : 'Replaying synthetic history. Move to the end for live status.'} Move the demo clock in <Link to="/demo" className="underline">Demo Studio</Link> to watch flights land.
-            </p>
-          </Card>
+          {asset && condition && <ReplayCard name={asset.name} condition={condition} step={step} onStep={(next) => setReplay(next === undefined ? undefined : { id: selected, step: next })} />}
         </div>
       </div>
     </>

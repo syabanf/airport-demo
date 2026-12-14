@@ -1,5 +1,7 @@
 import { Link } from 'react-router'
-import { ArrowRight, CircleCheck, Zap, Boxes, Car, ListChecks, Plane, Radar, Wallet } from 'lucide-react'
+import { ArrowRight, CircleCheck, Zap, Boxes, Car, ListChecks, Plane, Radar, ShieldCheck, Wallet, Wind } from 'lucide-react'
+import { airfieldStatus } from '@/domain/airside'
+import { securityStatus } from '@/domain/avsec'
 import { assetAvailability, contribution, flightReadiness, funnel, openAlerts, openIncidents, revenue, taskReadiness } from '@/domain/kpi'
 import { SRS_TARGETS } from '@/domain/samples'
 import { diffMin, wita } from '@/domain/time'
@@ -61,7 +63,9 @@ function YourWork() {
 
 const CAPABILITIES = [
   { key: 'M1', label: 'Operations Center', icon: Radar, to: '/operations' },
+  { key: 'M2', label: 'Flight Ops & Airside', icon: Wind, to: '/airside' },
   { key: 'M3', label: 'Passenger & FBO', icon: Plane, to: '/passengers' },
+  { key: 'M4', label: 'Security & Safety', icon: ShieldCheck, to: '/security' },
   { key: 'M5', label: 'Ground Operations', icon: ListChecks, to: '/ground' },
   { key: 'M6', label: 'Asset & Energy', icon: Boxes, to: '/assets' },
   { key: 'M7', label: 'Mobility', icon: Car, to: '/mobility' },
@@ -75,6 +79,10 @@ export function Overview() {
   const money = revenue(state)
   const contrib = contribution(state)
   const attention = useAttention()
+  const airfield = airfieldStatus(state)
+  const security = securityStatus(state)
+  const pendingSlots = state.slots.filter((x) => x.status === 'Requested').length
+  const inside = state.reservations.filter((r) => r.status === 'CheckedIn').reduce((n, r) => n + r.quantity, 0)
   const changed = state.flights.filter((f) => f.previousEstimate).length
   const held = state.assets.filter((a) => a.availability === 'MaintenanceHold' || a.availability === 'UnderMaintenance')
   const pendingTrip = state.proposals.find((p) => p.kind === 'trip-reschedule' && p.status === 'Pending')
@@ -82,7 +90,9 @@ export function Overview() {
 
   const capabilityStatus: Record<(typeof CAPABILITIES)[number]['key'], { status: string; next: string }> = {
     M1: { status: `${openIncidents(state).length} open incidents · ${state.alerts.filter((a) => a.status === 'New').length} new alerts`, next: state.alerts.some((a) => a.status === 'New') ? 'Acknowledge the new alert' : 'Monitor flights and feeds' },
-    M3: { status: `${state.journeys.length} journeys · ${state.orders.length} orders`, next: state.orders.length ? 'Track service progress' : 'Quote services for JRN-001' },
+    M2: { status: `${airfield.label}: ${airfield.detail}`, next: pendingSlots ? `Decide ${pendingSlots} slot ${pendingSlots > 1 ? 'requests' : 'request'}` : 'Watch milestones and stands' },
+    M3: { status: `${state.journeys.length} journeys · ${inside} guests in the lounges`, next: state.orders.length ? 'Track service progress' : 'Quote services for JRN-001' },
+    M4: { status: `${security.label}: ${security.detail}`, next: security.tone === 'success' ? 'Review hazards and passes' : 'Review open detections' },
     M5: { status: `Task readiness ${ratioText(ready.num, ready.den)}`, next: state.tasks.some((t) => t.status === 'Blocked') ? 'Assign backup equipment' : state.tasks.some((t) => t.status === 'Unassigned') ? 'Generate the assignment plan' : 'Verify submitted work' },
     M6: { status: held.length ? `${held.map((a) => a.id).join(', ')} on hold` : 'No equipment on hold', next: state.recommendations.some((r) => r.state === 'Pending' && r.targetId.startsWith('AST-GPU')) ? 'Review the GPU condition warning' : 'Review energy proposal' },
     M7: { status: `${state.trips.length} trips today`, next: pendingTrip ? 'Approve the revised pickup' : 'Confirm upcoming trips' },
@@ -133,8 +143,8 @@ export function Overview() {
                       {f.previousEstimate && <span className="mr-1 text-muted line-through">{wita(f.previousEstimate)}</span>}
                       {wita(f.estimatedAt)}
                     </td>
-                    <td className={`${td} tabular`}>{delta ? <span className="font-semibold text-warning">+{delta} min</span> : '—'}</td>
-                    <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-muted">—</span>}</td>
+                    <td className={`${td} tabular`}>{delta ? <span className="font-semibold text-warning">+{delta} min</span> : '–'}</td>
+                    <td className={td}>{journey ? <RecLink id={journey.id} /> : <span className="text-muted">–</span>}</td>
                     <td className={td}>
                       <Status status={flightReadiness(state, f)} />
                     </td>
@@ -209,8 +219,8 @@ export function Overview() {
         </Card>
       </div>
 
-      <h2 className="mt-6 mb-3 text-lg font-semibold">Six capabilities</h2>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <h2 className="mt-6 mb-3 text-lg font-semibold">Eight modules</h2>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CAPABILITIES.map((c) => {
           const info = capabilityStatus[c.key]
           return (
