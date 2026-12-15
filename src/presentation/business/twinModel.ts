@@ -1,3 +1,5 @@
+import { airfieldStatus, flightInfo, weatherNow } from '@/domain/airside'
+import { onStandNow, stays } from '@/domain/airsideRules'
 import { occupiedIn } from '@/domain/lounge'
 import type { Asset, DemoState, Flight } from '@/domain/model'
 import { COASTAL, ENERGY, RENEWABLE } from '@/domain/samples'
@@ -101,12 +103,12 @@ const zone = (o: Omit<TwinObject, 'status' | 'facts' | 'selectable'> & Partial<P
 const STATIC: readonly TwinObject[] = [
   zone({ id: 'Z-SEA', label: 'Bali Strait', layer: 'airside', kind: 'sea', x: 0, y: -6, w: 100, d: 8, h: 0.02, detail: 'Coastal edge of the site', selectable: false }),
   zone({ id: 'Z-WALL', label: 'Seawall', layer: 'airside', kind: 'seawall', x: 0, y: 2, w: 100, d: 1, h: 0.5, detail: 'Coastal protection', selectable: false }),
-  zone({ id: 'Z-RWY', label: 'Runway', layer: 'airside', kind: 'runway', ...RUNWAY, h: 0.03, detail: 'Generic runway strip. Airfield control stays with AirNav and the OEM systems.', facts: [['Use', 'Monitoring only'], ['Control', 'AirNav / OEM']] }),
+  zone({ id: 'Z-RWY', label: 'Runway', layer: 'airside', kind: 'runway', ...RUNWAY, h: 0.03, detail: 'Runway 10/28, 2,000 × 30 m. Airfield control stays with AirNav and the OEM systems.', facts: [['Use', 'Monitoring only'], ['Control', 'AirNav / OEM']] }),
   zone({ id: 'Z-TWY', label: 'Taxiway', layer: 'airside', kind: 'taxiway', x: 8, y: 13.5, w: 80, d: 2.2, h: 0.03, detail: 'Parallel taxiway', selectable: false }),
   zone({ id: 'Z-TWY-A', label: 'Link A', layer: 'airside', kind: 'taxiway', x: 18, y: 11, w: 2.2, d: 3, h: 0.03, detail: 'Runway link', selectable: false }),
   zone({ id: 'Z-TWY-B', label: 'Link B', layer: 'airside', kind: 'taxiway', x: 72, y: 11, w: 2.2, d: 3, h: 0.03, detail: 'Runway link', selectable: false }),
-  zone({ id: 'Z-APRON', label: 'Apron', layer: 'airside', kind: 'apron', x: 8, y: 16, w: 44, d: 22, h: 0.04, detail: 'Generic apron with four stands', facts: [['Stands', '4'], ['GSE depot', 'South-west corner']] }),
-  zone({ id: 'Z-TERM', label: 'Terminal', layer: 'terminal', kind: 'terminal', x: 54, y: 20, w: 30, d: 16, h: 2.4, detail: 'Generic two-lounge premium terminal', facts: [['Lounges', 'A and B'], ['Roof', 'PV array, HVAC plant']] }),
+  zone({ id: 'Z-APRON', label: 'Apron', layer: 'airside', kind: 'apron', x: 8, y: 16, w: 44, d: 22, h: 0.04, detail: 'Four stands for business and private jets', facts: [['Stands', '4'], ['GSE depot', 'South-west corner']] }),
+  zone({ id: 'Z-TERM', label: 'Terminal', layer: 'terminal', kind: 'terminal', x: 54, y: 20, w: 30, d: 16, h: 2.4, detail: 'Premium terminal with Lounge A and Lounge B', facts: [['Lounges', 'A and B'], ['Roof', 'PV array, HVAC plant']] }),
   zone({ id: 'Z-TWR', label: 'Control tower', layer: 'terminal', kind: 'tower', x: 90, y: 16.5, w: 3, d: 3, h: 2.8, detail: 'Shown for context. ATC belongs to AirNav Indonesia.', facts: [['Owner', 'AirNav Indonesia'], ['In this app', 'Shown only']] }),
   zone({ id: 'Z-ROAD', label: 'Access road', layer: 'landside', kind: 'road', x: 0, y: 40, w: 100, d: 3, h: 0.03, detail: 'Landside access from Negara', selectable: false }),
 ]
@@ -161,25 +163,28 @@ function aircraft(s: DemoState, f: Flight): TwinObject | null {
   if (!/^Stand [1-4]$/.test(f.stand ?? '')) return null
   const toEta = diffMin(f.estimatedAt, s.clock)
   const stand = standBox(Number(f.stand?.replace(/\D/g, '') || 1))
+  const { pax } = flightInfo(f)
+  const people = `${pax} passenger${pax === 1 ? '' : 's'}`
   const base = { id: f.id, label: f.displayNo, layer: 'airside' as const, kind: 'aircraft' as const, w: 6.5, d: 6, h: 1.6, status: 'Assigned' as const, link: `/operations?flight=${f.id}`, selectable: true }
   const facts: Array<readonly [string, string]> = [
     ['Flight', `${f.displayNo} · ${f.category}`],
     [f.direction === 'arrival' ? 'ETA' : 'ETD', `${wita(f.estimatedAt)} WITA${f.previousEstimate ? ` (was ${wita(f.previousEstimate)})` : ''}`],
     ['Stand', f.stand ?? 'None'],
+    ['Passengers', String(pax)],
     ['Source', 'AODB mock, simulated'],
   ]
   if (f.direction === 'departure') {
     if (toEta <= 0) return null
-    return { ...base, rot: Math.PI / 2, x: stand.x + 0.75, y: stand.y + 2, detail: `On ${f.stand}, departs ${wita(f.estimatedAt)} WITA`, facts, status: 'Zone', reading: `ETD ${wita(f.estimatedAt)}` }
+    return { ...base, rot: Math.PI / 2, x: stand.x + 0.75, y: stand.y + 2, detail: `On ${f.stand}, departs ${wita(f.estimatedAt)} WITA with ${people}`, facts, status: 'Zone', reading: `ETD ${wita(f.estimatedAt)}` }
   }
   if (toEta > 90) return null
   if (toEta > 0) {
     // Inbound: slides along the approach path towards the west threshold as ETA nears.
     const p = 1 - toEta / 90
-    return { ...base, x: 1 + p * 3, y: RUNWAY.y - 0.5, alt: 0.4 + (1 - p) * 2.2, detail: `On approach, ${toEta} min to touchdown`, facts, reading: `${toEta} min out` }
+    return { ...base, x: 1 + p * 3, y: RUNWAY.y - 0.5, alt: 0.4 + (1 - p) * 2.2, detail: `On approach with ${people}, ${toEta} min to touchdown`, facts, reading: `${toEta} min out` }
   }
-  if (-toEta < ON_STAND_AFTER) return { ...base, x: 36, y: 12.3, detail: 'Landed, taxiing to stand', facts, reading: 'Taxiing' }
-  return { ...base, rot: Math.PI / 2, x: stand.x + 0.75, y: stand.y + 2, detail: `On ${f.stand}`, facts, status: 'Zone', reading: 'On stand' }
+  if (-toEta < ON_STAND_AFTER) return { ...base, x: 36, y: 12.3, detail: `Landed with ${people}, taxiing to ${f.stand}`, facts, reading: 'Taxiing' }
+  return { ...base, rot: Math.PI / 2, x: stand.x + 0.75, y: stand.y + 2, detail: `On ${f.stand}, ${people} arrived`, facts, status: 'Zone', reading: 'On stand' }
 }
 
 /** Builds the twin from live state. A stale or offline telemetry feed greys every telemetry-bound object. */
@@ -187,7 +192,17 @@ export function twinObjects(s: DemoState): TwinObject[] {
   const feed = s.feeds.find((f) => f.id === 'telemetry')
   const stale = feed?.status === 'stale' || feed?.status === 'offline'
   const hi = hourIndex(s.clock)
-  const out: TwinObject[] = [...STATIC]
+  const weather = weatherNow(s)
+  const field = airfieldStatus(s)
+  const parked = onStandNow(stays(s), s.clock).length
+  const open = s.flights.filter((f) => f.status !== 'landed' && f.status !== 'departed')
+  const live: Record<string, string> = {
+    'Z-RWY': `${field.label}, ${field.detail.toLowerCase()}. ${weather.label}, ${weather.detail}.`,
+    'Z-APRON': `${parked} of 4 stands taken. ${s.assets.filter((a) => a.category === 'GSE' && a.availability === 'Available').length} ground units ready in the yard.`,
+    'Z-TERM': `${s.lounges.map((l) => `${l.name} ${occupiedIn(s, l)}/${l.capacity} seated`).join(', ')}. ${open.length} flights and ${open.reduce((t, f) => t + flightInfo(f).pax, 0)} passengers still to handle today.`,
+    'Z-TWR': `${weather.label}, ${weather.detail}. ATC belongs to AirNav Indonesia.`,
+  }
+  const out: TwinObject[] = STATIC.map((o) => ({ ...o, detail: live[o.id] ?? o.detail }))
   const plantReading: Record<string, string> = {
     'AST-HVAC-001': `${ENERGY.projected[hi]} kWh/h`,
     'AST-PV-001': `${RENEWABLE.pvKw[hi]} kW`,

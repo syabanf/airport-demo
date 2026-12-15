@@ -302,18 +302,33 @@ function Fans({ x, y, z, w }: { x: number; y: number; z: number; w: number }) {
   )
 }
 
-/** One selectable thing in the scene: draws its kind, its status pulse, its label and its selection frame. */
-export function Thing({ o, pal, selected, readings, onSelect }: { o: TwinObject; pal: Pal; selected: boolean; readings: boolean; onSelect: (id: string) => void }) {
+/** The status pulse, label and selection frame of a thing, over whatever body draws it. */
+export function Marks({ o, selected, readings }: { o: TwinObject; selected: boolean; readings: boolean }) {
   const tint = cssColor(STATUS_TOKEN[o.status])
   const [cx, cy, cz] = centre(o)
   const top = (o.alt ?? 0) + (o.kind === 'tower' ? o.h + 0.4 : o.kind === 'terminal' ? o.h + 0.5 : Math.max(o.h, 0.4) + 0.45)
+  const alert = ALERT.has(o.status)
+  const named = ['aircraft', 'lounge', 'terminal', 'tower', 'gse', 'vehicle'].includes(o.kind)
+  const text = readings && o.reading ? `${o.label} · ${o.reading}` : o.label
+  return (
+    <>
+      {alert && <Pulse at={[cx, cz]} radius={Math.max(o.w, o.d) / SCALE / 1.4 + 0.15} color={tint} />}
+      {(named || selected || alert || (readings && o.reading && o.kind !== 'slot')) && <Label text={text} position={[cx, top, cz]} alert={alert || selected} px={17} />}
+      {selected && o.kind !== 'afl' && <Frame at={[cx, Math.max(cy, 0.2), cz]} size={[o.w / SCALE + 0.2, Math.max(o.h, 0.3) + 0.2, o.d / SCALE + 0.2]} color={cssColor('--color-accent')} />}
+    </>
+  )
+}
+
+/** One selectable thing in the scene: draws its kind, its status pulse, its label and its selection frame. */
+export function Thing({ o, pal, selected, readings, onSelect }: { o: TwinObject; pal: Pal; selected: boolean; readings: boolean; onSelect: (id: string) => void }) {
+  const tint = cssColor(STATUS_TOKEN[o.status])
+  const [cx, , cz] = centre(o)
   const click = (e: ThreeEvent<MouseEvent>) => {
     if (!o.selectable) return
     e.stopPropagation()
     onSelect(o.id)
   }
   const hover = (on: boolean) => () => o.selectable && (document.body.style.cursor = on ? 'pointer' : '')
-  const alert = ALERT.has(o.status)
   let body: ReactNode = null
   switch (o.kind) {
     case 'sea':
@@ -375,14 +390,10 @@ export function Thing({ o, pal, selected, readings, onSelect }: { o: TwinObject;
     default:
       body = <Utility o={o} tint={tint} pal={pal} />
   }
-  const named = ['aircraft', 'lounge', 'terminal', 'tower', 'gse', 'vehicle'].includes(o.kind)
-  const text = readings && o.reading ? `${o.label} · ${o.reading}` : o.label
   return (
     <group onClick={click} onPointerOver={hover(true)} onPointerOut={hover(false)}>
       {body}
-      {alert && <Pulse at={[cx, cz]} radius={Math.max(o.w, o.d) / SCALE / 1.4 + 0.15} color={tint} />}
-      {(named || selected || alert || (readings && o.reading && o.kind !== 'slot')) && <Label text={text} position={[cx, top, cz]} alert={alert || selected} px={17} />}
-      {selected && o.kind !== 'afl' && <Frame at={[cx, Math.max(cy, 0.2), cz]} size={[o.w / SCALE + 0.2, Math.max(o.h, 0.3) + 0.2, o.d / SCALE + 0.2]} color={cssColor('--color-accent')} />}
+      <Marks o={o} selected={selected} readings={readings} />
     </group>
   )
 }

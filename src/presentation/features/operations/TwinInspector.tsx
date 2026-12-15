@@ -9,6 +9,7 @@ import { hrefFor } from '../../links'
 import { Button } from '../../ui/Button'
 import { Card, CardHeader } from '../../ui/Card'
 import { STATUS_TEXT, STATUS_TOKEN, type Layer, type TwinObject } from '../../business/twinModel'
+import { twinDetails, type DetailSection } from './twinDetails'
 
 const MODULE: Record<Layer, ModuleId> = { airside: 'M2', terminal: 'M3', equipment: 'M5', utilities: 'M6', landside: 'M7' }
 /** Device locations that belong to a place without an asset record. */
@@ -33,6 +34,19 @@ function Group({ title, empty, children }: { title: string; empty: string; child
     </div>
   )
 }
+function Facts({ facts }: { facts: DetailSection['facts'] & {} }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 rounded-panel bg-raised p-3 text-xs">
+      {facts.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted">{k}</dt>
+          <dd className="tabular break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 const Row = ({ id, text, status, children }: { id: string; text: string; status: string; children?: ReactNode }) => (
   <li className="rounded-panel bg-raised px-3 py-2 text-xs">
     <span className="flex items-center justify-between gap-2">
@@ -84,23 +98,28 @@ export function TwinInspector({ id, object, asset }: { id: string; object?: Twin
                 Reading: <span className="tabular">{object.reading}</span>
               </p>
             )}
-            {object.facts.length > 0 && (
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 rounded-panel bg-raised p-3 text-xs">
-                {object.facts.map(([k, v]) => (
-                  <div key={k} className="contents">
-                    <dt className="text-muted">{k}</dt>
-                    <dd className="tabular">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {object.facts.length > 0 && <Facts facts={object.facts} />}
           </>
         ) : (
           <p className="rounded-panel bg-raised p-3 text-xs text-muted">This asset has no place on the plan yet. Its records are below.</p>
         )}
+        {twinDetails(state, object, asset).map((d) => (
+          <div key={d.title}>
+            <p className="mb-1.5 text-xs font-semibold text-muted">{d.title}</p>
+            {d.facts?.length ? <Facts facts={d.facts} /> : null}
+            {d.records?.length ? (
+              <ul className="space-y-1.5">
+                {d.records.map((r) => (
+                  <Row key={r.id} id={r.id} text={r.text} status={r.status} />
+                ))}
+              </ul>
+            ) : null}
+            {!d.facts?.length && !d.records?.length && <p className="text-xs text-muted">{d.empty}</p>}
+          </div>
+        ))}
         <Group title="Linked devices" empty="No device reports on this object.">
           {devices.map((d) => (
-            <Row key={d.id} id={d.id} text={d.name} status={d.status} />
+            <Row key={d.id} id={d.id} text={[d.name, ...d.metrics.map((m) => `${m.label} ${m.value}${m.unit ? ` ${m.unit}` : ''}`)].join(' · ')} status={d.status} />
           ))}
         </Group>
         <Group title="Open alerts" empty="No open alert.">

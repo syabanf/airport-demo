@@ -177,12 +177,10 @@ export function Twin() {
                 <Plan objects={objects} selected={selected} onSelect={select} />
               </div>
             )}
-            {full && pick && (
-              <p className="pointer-events-none absolute top-32 left-3 md:top-16 md:right-3 md:left-auto rounded-panel bg-card/90 px-4 py-3 text-sm shadow-card backdrop-blur">
-                <span className="block font-semibold">{pick.label}</span>
-                {pick.detail}
-                {pick.reading && <span className="block text-muted tabular">{pick.reading}</span>}
-              </p>
+            {full && (
+              <div className="absolute inset-x-3 bottom-16 max-h-[45%] overflow-y-auto overscroll-contain rounded-card shadow-float md:top-16 md:right-3 md:bottom-auto md:left-auto md:max-h-[calc(100%-6rem)] md:w-[360px]">
+                <TwinInspector id={selected} object={pick} asset={asset} />
+              </div>
             )}
             <FullscreenButton full={full} onToggle={toggleFull} />
           </div>
@@ -194,6 +192,13 @@ export function Twin() {
               </li>
             ))}
           </ul>
+          <p className="mt-2 text-xs text-muted">
+            3D models: Poly Haven (CC0); on Sketchfab, cars by comrade1280, people by Ujjwal-Chauhan, containers by europhil, baggage tractor and belt loader by promptkettle, ground power unit by omri_ha_muglob (
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">
+              CC BY 4.0
+            </a>
+            ), people by denysalmaral and the Pilatus PC-24 by helijah (Sketchfab Free Standard).
+          </p>
         </Card>
 
         <div className="space-y-4">
